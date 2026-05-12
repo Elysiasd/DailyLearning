@@ -144,6 +144,9 @@ CREATE TABLE IF NOT EXISTS practice_tasks (
     deliverable TEXT NOT NULL DEFAULT '',
     difficulty INTEGER NOT NULL DEFAULT 1,
     estimated_minutes INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'not_started',
+    started_at TEXT,
+    completed_at TEXT,
     position INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -165,6 +168,8 @@ CREATE TABLE IF NOT EXISTS learning_action_cards (
     confidence REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'ready',
     generated_by TEXT NOT NULL DEFAULT 'rules',
+    quality_label TEXT NOT NULL DEFAULT '待判断',
+    recommended_action TEXT NOT NULL DEFAULT '阅读',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY(source_item_id) REFERENCES source_items(id) ON DELETE CASCADE,
@@ -238,6 +243,54 @@ class RadarRepository:
         with closing(self.connect()) as conn:
             with conn:
                 conn.executescript(SCHEMA)
+                self._migrate_existing_schema(conn)
+
+    def _migrate_existing_schema(self, conn: sqlite3.Connection) -> None:
+        self._ensure_column(conn, "practice_tasks", "status", "TEXT NOT NULL DEFAULT 'not_started'")
+        self._ensure_column(conn, "practice_tasks", "started_at", "TEXT")
+        self._ensure_column(conn, "practice_tasks", "completed_at", "TEXT")
+        self._ensure_column(conn, "learning_action_cards", "quality_label", "TEXT NOT NULL DEFAULT '待判断'")
+        self._ensure_column(conn, "learning_action_cards", "recommended_action", "TEXT NOT NULL DEFAULT '阅读'")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_practice_tasks_status ON practice_tasks(status)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_learning_action_cards_quality ON learning_action_cards(quality_label)")
+        now = utc_now()
+        conn.execute(
+            """
+            UPDATE learning_action_cards
+            SET recommended_action = CASE
+                    WHEN recommended_action = '学习' THEN '收藏'
+                    WHEN recommended_action = '尝试' THEN '转任务'
+                    WHEN quality_label = '待判断' AND recommended_action = '阅读' THEN '重新归类'
+                    ELSE recommended_action
+                END,
+                updated_at = ?
+            WHERE recommended_action IN ('学习', '尝试')
+               OR (quality_label = '待判断' AND recommended_action = '阅读')
+            """,
+            (now,),
+        )
+        conn.execute(
+            """
+            UPDATE user_progress
+            SET status = 'done',
+                completed_at = COALESCE(completed_at, ?),
+                updated_at = ?
+            WHERE COALESCE(mastery_score, 0) >= 1
+              AND status != 'done'
+            """,
+            (now, now),
+        )
+
+    def _ensure_column(
+        self,
+        conn: sqlite3.Connection,
+        table: str,
+        column: str,
+        definition: str,
+    ) -> None:
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def upsert_source_items(self, items: list[SourceItem]) -> list[int]:
         saved_ids: list[int] = []
@@ -757,8 +810,11 @@ class RadarRepository:
         self,
         *,
         query: str | None = None,
+        track_slug: str | None = None,
         node_slug: str | None = None,
         resource_type: str | None = None,
+        difficulty: int | None = None,
+        max_minutes: int | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         where: list[str] = []
@@ -770,9 +826,18 @@ class RadarRepository:
         if node_slug:
             where.append("lr.node_slug = ?")
             params.append(node_slug)
+        if track_slug:
+            where.append("lt.slug = ?")
+            params.append(track_slug)
         if resource_type:
             where.append("lr.resource_type = ?")
             params.append(resource_type)
+        if difficulty:
+            where.append("lr.difficulty <= ?")
+            params.append(int(difficulty))
+        if max_minutes:
+            where.append("(lr.estimated_minutes = 0 OR lr.estimated_minutes <= ?)")
+            params.append(int(max_minutes))
         sql_where = f"WHERE {' AND '.join(where)}" if where else ""
         params.append(limit)
         with closing(self.connect()) as conn:
@@ -798,6 +863,7 @@ class RadarRepository:
         self,
         *,
         node_slug: str | None = None,
+        track_slug: str | None = None,
         status: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
@@ -806,8 +872,11 @@ class RadarRepository:
         if node_slug:
             where.append("pt.node_slug = ?")
             params.append(node_slug)
+        if track_slug:
+            where.append("lt.slug = ?")
+            params.append(track_slug)
         if status:
-            where.append("COALESCE(up.status, 'not_started') = ?")
+            where.append("pt.status = ?")
             params.append(status)
         sql_where = f"WHERE {' AND '.join(where)}" if where else ""
         params.append(limit)
@@ -825,7 +894,14 @@ class RadarRepository:
                 LEFT JOIN learning_tracks lt ON lt.slug = ln.track_slug
                 LEFT JOIN user_progress up ON up.node_slug = pt.node_slug
                 {sql_where}
-                ORDER BY pt.position, pt.difficulty, pt.title
+                ORDER BY
+                    CASE pt.status
+                        WHEN 'active' THEN 0
+                        WHEN 'not_started' THEN 1
+                        WHEN 'done' THEN 2
+                        ELSE 3
+                    END,
+                    pt.position, pt.difficulty, pt.title
                 LIMIT ?
                 """,
                 params,
@@ -851,6 +927,10 @@ class RadarRepository:
         status = patch.get("status")
         mastery_score = patch.get("mastery_score")
         notes = patch.get("notes")
+        if status == "done" and mastery_score is None:
+            mastery_score = 1
+        if status in {"not_started", "active", "blocked"} and mastery_score is not None and float(mastery_score) >= 1:
+            mastery_score = 0.8 if status == "active" else 0
         completed_at = now if status == "done" else None
         with closing(self.connect()) as conn:
             with conn:
@@ -865,6 +945,18 @@ class RadarRepository:
                     """,
                     (node_slug, now, now, now),
                 )
+                current = conn.execute(
+                    "SELECT mastery_score FROM user_progress WHERE node_slug = ?",
+                    (node_slug,),
+                ).fetchone()
+                if status in {"not_started", "active", "blocked"} and mastery_score is None:
+                    current_mastery = float(current["mastery_score"] if current else 0)
+                    if current_mastery >= 1:
+                        mastery_score = 0.8 if status in {"active", "blocked"} else 0
+                    elif status == "active" and current_mastery <= 0:
+                        mastery_score = 0.25
+                    elif status == "not_started":
+                        mastery_score = 0
                 assignments = ["last_opened_at = ?", "updated_at = ?"]
                 values: list[Any] = [now, now]
                 if status is not None:
@@ -889,6 +981,115 @@ class RadarRepository:
                 ).fetchone()
         return self._row_to_progress(row) if row else None
 
+    def update_task_status(self, task_id: int, status: str) -> dict[str, Any] | None:
+        if status not in {"not_started", "active", "done", "skipped"}:
+            return None
+        now = utc_now()
+        with closing(self.connect()) as conn:
+            with conn:
+                task = conn.execute(
+                    "SELECT id, node_slug FROM practice_tasks WHERE id = ?",
+                    (task_id,),
+                ).fetchone()
+                if not task:
+                    return None
+                started_at = now if status == "active" else None
+                completed_at = now if status in {"done", "skipped"} else None
+                conn.execute(
+                    """
+                    UPDATE practice_tasks
+                    SET
+                        status = ?,
+                        started_at = CASE WHEN ? IS NOT NULL THEN ? ELSE started_at END,
+                        completed_at = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (status, started_at, started_at, completed_at, now, task_id),
+                )
+                if status == "active":
+                    self._upsert_progress_in_connection(
+                        conn,
+                        task["node_slug"],
+                        {"status": "active", "mastery_score": 0.3},
+                        now,
+                    )
+                elif status == "done":
+                    remaining = conn.execute(
+                        """
+                        SELECT COUNT(*) AS c
+                        FROM practice_tasks
+                        WHERE node_slug = ? AND status NOT IN ('done', 'skipped')
+                        """,
+                        (task["node_slug"],),
+                    ).fetchone()["c"]
+                    self._upsert_progress_in_connection(
+                        conn,
+                        task["node_slug"],
+                        {
+                            "status": "done" if remaining == 0 else "active",
+                            "mastery_score": 1 if remaining == 0 else 0.75,
+                        },
+                        now,
+                    )
+                row = self._task_row_by_id(conn, task_id)
+        return self._row_to_task(row) if row else None
+
+    def _upsert_progress_in_connection(
+        self,
+        conn: sqlite3.Connection,
+        node_slug: str,
+        patch: dict[str, Any],
+        now: str,
+    ) -> None:
+        status = patch.get("status")
+        mastery_score = patch.get("mastery_score")
+        conn.execute(
+            """
+            INSERT INTO user_progress (
+                node_slug, status, mastery_score, notes, last_opened_at,
+                completed_at, created_at, updated_at
+            )
+            VALUES (?, 'not_started', 0, '', ?, NULL, ?, ?)
+            ON CONFLICT(node_slug) DO NOTHING
+            """,
+            (node_slug, now, now, now),
+        )
+        assignments = ["last_opened_at = ?", "updated_at = ?"]
+        values: list[Any] = [now, now]
+        if status is not None:
+            assignments.append("status = ?")
+            values.append(status)
+            assignments.append("completed_at = ?")
+            values.append(now if status == "done" else None)
+        if mastery_score is not None:
+            assignments.append("mastery_score = ?")
+            values.append(float(mastery_score))
+        values.append(node_slug)
+        conn.execute(
+            f"UPDATE user_progress SET {', '.join(assignments)} WHERE node_slug = ?",
+            values,
+        )
+
+    def _task_row_by_id(self, conn: sqlite3.Connection, task_id: int) -> sqlite3.Row | None:
+        return conn.execute(
+            """
+            SELECT
+                pt.*,
+                ln.title AS node_title,
+                lt.slug AS track_slug,
+                lt.title AS track_title,
+                COALESCE(up.status, 'not_started') AS progress_status
+            FROM practice_tasks pt
+            LEFT JOIN learning_nodes ln ON ln.slug = pt.node_slug
+            LEFT JOIN learning_tracks lt ON lt.slug = ln.track_slug
+            LEFT JOIN user_progress up ON up.node_slug = pt.node_slug
+            WHERE pt.id = ?
+            LIMIT 1
+            """,
+            (task_id,),
+        ).fetchone()
+
     def upsert_learning_action_card(self, card: LearningActionCard) -> None:
         now = utc_now()
         with closing(self.connect()) as conn:
@@ -898,9 +1099,9 @@ class RadarRepository:
                     INSERT INTO learning_action_cards (
                         source_item_id, node_slug, action_type, headline, why_relevant,
                         next_action, difficulty, estimated_minutes, confidence, status,
-                        generated_by, created_at, updated_at
+                        generated_by, quality_label, recommended_action, created_at, updated_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(source_item_id) DO UPDATE SET
                         node_slug=excluded.node_slug,
                         action_type=excluded.action_type,
@@ -912,6 +1113,8 @@ class RadarRepository:
                         confidence=excluded.confidence,
                         status=excluded.status,
                         generated_by=excluded.generated_by,
+                        quality_label=excluded.quality_label,
+                        recommended_action=excluded.recommended_action,
                         updated_at=excluded.updated_at
                     """,
                     (
@@ -926,6 +1129,8 @@ class RadarRepository:
                         card.confidence,
                         card.status,
                         card.generated_by,
+                        card.quality_label,
+                        card.recommended_action,
                         now,
                         now,
                     ),
@@ -952,7 +1157,18 @@ class RadarRepository:
         limit: int = 50,
         source: str | None = None,
     ) -> list[tuple[int, SourceItem]]:
-        where = ["lac.id IS NULL", "COALESCE(us.ignored, 0) = 0"]
+        where = [
+            """(
+                lac.id IS NULL
+                OR (
+                    COALESCE(lac.quality_label, '待判断') = '待判断'
+                    AND COALESCE(lac.recommended_action, '阅读') = '阅读'
+                    AND COALESCE(lac.status, 'ready') = 'ready'
+                    AND COALESCE(lac.why_relevant, '') NOT LIKE '规则无法确定价值%'
+                )
+            )""",
+            "COALESCE(us.ignored, 0) = 0",
+        ]
         params: list[Any] = []
         if source:
             where.append("si.source = ?")
@@ -995,6 +1211,11 @@ class RadarRepository:
         limit: int = 50,
         query: str | None = None,
         node_slug: str | None = None,
+        quality: str | None = None,
+        favorite: bool | None = None,
+        read: bool | None = None,
+        only_pending: bool = False,
+        include_noise: bool = False,
     ) -> list[dict[str, Any]]:
         where = ["COALESCE(us.ignored, 0) = 0"]
         params: list[Any] = []
@@ -1005,6 +1226,19 @@ class RadarRepository:
         if node_slug:
             where.append("lac.node_slug = ?")
             params.append(node_slug)
+        if quality:
+            where.append("COALESCE(lac.quality_label, '待判断') = ?")
+            params.append(quality)
+        elif not include_noise:
+            where.append("COALESCE(lac.quality_label, '待判断') IN ('高价值学习线索', '待判断')")
+        if favorite is not None:
+            where.append("COALESCE(us.favorite, 0) = ?")
+            params.append(1 if favorite else 0)
+        if read is not None:
+            where.append("COALESCE(us.read, 0) = ?")
+            params.append(1 if read else 0)
+        if only_pending:
+            where.append("COALESCE(lac.status, 'pending') = 'pending'")
         params.append(limit)
         with closing(self.connect()) as conn:
             rows = conn.execute(
@@ -1032,6 +1266,8 @@ class RadarRepository:
                     lac.confidence,
                     lac.status,
                     lac.generated_by,
+                    lac.quality_label,
+                    lac.recommended_action,
                     ln.title AS node_title,
                     lt.slug AS track_slug,
                     lt.title AS track_title,
@@ -1051,7 +1287,14 @@ class RadarRepository:
                         WHEN 'code' THEN 22
                         WHEN 'community' THEN 12
                         ELSE 8
-                    END + si.relevance_score * 6 + COALESCE(lac.confidence, 0) * 10 DESC,
+                    END
+                    + CASE COALESCE(lac.quality_label, '待判断')
+                        WHEN '高价值学习线索' THEN 22
+                        WHEN '工具动态' THEN 14
+                        WHEN '待判断' THEN 4
+                        ELSE -30
+                    END
+                    + si.relevance_score * 6 + COALESCE(lac.confidence, 0) * 10 DESC,
                     si.published_at DESC,
                     si.id DESC
                 LIMIT ?
@@ -1087,6 +1330,8 @@ class RadarRepository:
                     lac.confidence,
                     lac.status,
                     lac.generated_by,
+                    lac.quality_label,
+                    lac.recommended_action,
                     ln.title AS node_title,
                     lt.slug AS track_slug,
                     lt.title AS track_title,
@@ -1246,6 +1491,9 @@ class RadarRepository:
                 "SELECT COUNT(*) AS c FROM learning_resources"
             ).fetchone()["c"]
             tasks = conn.execute("SELECT COUNT(*) AS c FROM practice_tasks").fetchone()["c"]
+            task_status_rows = conn.execute(
+                "SELECT status, COUNT(*) AS count FROM practice_tasks GROUP BY status"
+            ).fetchall()
             progress_done = conn.execute(
                 "SELECT COUNT(*) AS c FROM user_progress WHERE status = 'done'"
             ).fetchone()["c"]
@@ -1263,8 +1511,66 @@ class RadarRepository:
             "lessons": lessons,
             "resources": resources,
             "tasks": tasks,
+            "task_status": {row["status"]: row["count"] for row in task_status_rows},
             "progress_done": progress_done,
             "by_source": [dict(row) for row in by_source],
+        }
+
+    def dashboard(self) -> dict[str, Any]:
+        stats = self.stats()
+        tracks = self.list_tracks()
+        progress = self.list_progress(limit=300)
+        resources = self.list_resources(limit=8)
+        inbox = self.list_inbox(limit=8)
+        tasks = self.list_tasks(limit=8)
+
+        nodes_total = max(int(stats.get("nodes") or 0), 1)
+        done_count = int(stats.get("progress_done") or 0)
+        active_nodes = [item for item in progress if item.get("status") == "active"]
+        blocked_nodes = [item for item in progress if item.get("status") == "blocked"]
+        not_started_nodes = [item for item in progress if item.get("status") == "not_started"]
+        next_node = active_nodes[0] if active_nodes else (not_started_nodes[0] if not_started_nodes else (progress[0] if progress else None))
+        focus_resources = [
+            resource for resource in resources
+            if next_node and resource.get("node_slug") == next_node.get("node_slug")
+        ][:2]
+        today_resources = list(focus_resources)
+        if len(today_resources) < 2:
+            seen_resource_ids = {resource.get("id") for resource in today_resources}
+            for resource in resources:
+                if resource.get("id") in seen_resource_ids:
+                    continue
+                today_resources.append(resource)
+                seen_resource_ids.add(resource.get("id"))
+                if len(today_resources) >= 2:
+                    break
+        today_task = next((task for task in tasks if task.get("status") == "active"), None)
+        if today_task is None:
+            today_task = next((task for task in tasks if task.get("status") == "not_started"), None)
+
+        return {
+            "stats": stats,
+            "completion": {
+                "done_nodes": done_count,
+                "total_nodes": int(stats.get("nodes") or 0),
+                "percent": round(done_count / nodes_total, 4),
+                "active_nodes": len(active_nodes),
+                "blocked_nodes": len(blocked_nodes),
+            },
+            "learning_focus": next_node,
+            "tracks": tracks,
+            "recent_resources": resources,
+            "inbox_highlights": inbox,
+            "next_tasks": tasks,
+            "today": {
+                "focus_node": next_node,
+                "resources": today_resources,
+                "task": today_task,
+                "inbox_count": len(inbox),
+                "suggestion": next_node.get("next_suggestion") if next_node else "先初始化学习路线和资源。",
+            },
+            "blocked_nodes": blocked_nodes[:6],
+            "source_mix": stats.get("by_source", []),
         }
 
     def list_progress(self, *, limit: int = 200) -> list[dict[str, Any]]:
@@ -1285,7 +1591,9 @@ class RadarRepository:
                     up.last_opened_at,
                     up.completed_at,
                     COUNT(DISTINCT lr.id) AS resource_count,
-                    COUNT(DISTINCT pt.id) AS task_count
+                    COUNT(DISTINCT pt.id) AS task_count,
+                    COUNT(DISTINCT CASE WHEN pt.status = 'done' THEN pt.id END) AS done_task_count,
+                    COUNT(DISTINCT CASE WHEN pt.status = 'active' THEN pt.id END) AS active_task_count
                 FROM learning_nodes ln
                 INNER JOIN learning_tracks lt ON lt.slug = ln.track_slug
                 LEFT JOIN user_progress up ON up.node_slug = ln.slug
@@ -1507,6 +1815,9 @@ class RadarRepository:
             "deliverable": row["deliverable"],
             "difficulty": row["difficulty"],
             "estimated_minutes": row["estimated_minutes"],
+            "status": row["status"] if "status" in row.keys() else "not_started",
+            "started_at": row["started_at"] if "started_at" in row.keys() else None,
+            "completed_at": row["completed_at"] if "completed_at" in row.keys() else None,
             "position": row["position"],
             "progress_status": row["progress_status"] if "progress_status" in row.keys() else None,
         }
@@ -1537,7 +1848,39 @@ class RadarRepository:
             "completed_at": row["completed_at"],
             "resource_count": row["resource_count"],
             "task_count": row["task_count"],
+            "done_task_count": row["done_task_count"] if "done_task_count" in row.keys() else 0,
+            "active_task_count": row["active_task_count"] if "active_task_count" in row.keys() else 0,
+            "blocked_reason": self._blocked_reason(row),
+            "next_suggestion": self._progress_suggestion(row),
         }
+
+    def _blocked_reason(self, row: sqlite3.Row) -> str:
+        if row["status"] != "blocked":
+            return ""
+        if row["notes"]:
+            return row["notes"]
+        if row["resource_count"] == 0:
+            return "这个节点缺少可直接打开的学习资源。"
+        if row["task_count"] == 0:
+            return "这个节点还没有绑定实战任务，容易只看不练。"
+        return "需要补齐前置知识或拆小当前任务。"
+
+    def _progress_suggestion(self, row: sqlite3.Row) -> str:
+        status = row["status"]
+        task_count = int(row["task_count"] or 0)
+        done_task_count = int(row["done_task_count"] if "done_task_count" in row.keys() else 0)
+        active_task_count = int(row["active_task_count"] if "active_task_count" in row.keys() else 0)
+        if status == "done":
+            return "进入同路线的下一个节点，或复盘这个节点的实战产出。"
+        if status == "blocked":
+            return "先写下卡住点，再打开一个关联资源或把任务拆成 30 分钟小步。"
+        if active_task_count:
+            return "继续完成当前进行中的实战任务。"
+        if task_count and done_task_count < task_count:
+            return "启动一个实战任务，用交付物验证理解。"
+        if row["resource_count"]:
+            return "先打开一个资源学习 20 分钟，再更新掌握度。"
+        return "先阅读学堂讲义，并补充一个可执行任务。"
 
     def _row_to_inbox_item(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
@@ -1564,6 +1907,8 @@ class RadarRepository:
                 "confidence": row["confidence"] or 0,
                 "status": row["status"] or "ready",
                 "generated_by": row["generated_by"] or "rules",
+                "quality_label": row["quality_label"] if "quality_label" in row.keys() and row["quality_label"] else "待判断",
+                "recommended_action": row["recommended_action"] if "recommended_action" in row.keys() and row["recommended_action"] else "阅读",
             },
             "node_title": row["node_title"] if "node_title" in row.keys() else None,
             "track_slug": row["track_slug"] if "track_slug" in row.keys() else None,

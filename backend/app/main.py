@@ -7,14 +7,14 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api_models import ProgressPatch, SignalPatch
+from .api_models import ProgressPatch, SignalPatch, TaskPatch
 from .config import get_settings
 from .database import RadarRepository
 from .services.digest import generate_pending_digests
 from .services.lesson_generator import generate_lessons
 from .services.learning_mapper import classify_pending_source_items, classify_source_item
 from .services.learning_seed import load_learning_seed
-from .services.radar import collect_all, collect_linux_do
+from .services.radar import collect_all, collect_frontier, collect_linux_do
 from .services.scheduler import daily_scheduler
 
 
@@ -78,11 +78,18 @@ async def config() -> dict:
     }
 
 
+@app.get("/api/dashboard")
+async def dashboard() -> dict:
+    return repo().dashboard()
+
+
 @app.post("/api/collect")
-async def collect(source: Literal["all", "linux_do"] = "all") -> dict:
+async def collect(source: Literal["all", "linux_do", "frontier"] = "all") -> dict:
     async with app.state.collect_lock:
         if source == "linux_do":
             result = await collect_linux_do(app.state.settings, repo())
+        elif source == "frontier":
+            result = await collect_frontier(app.state.settings, repo())
         else:
             result = await collect_all(app.state.settings, repo())
     return result
@@ -140,15 +147,21 @@ async def track_detail(slug: str) -> dict:
 @app.get("/api/resources")
 async def resources(
     q: str | None = None,
+    track_slug: str | None = None,
     node_slug: str | None = None,
     resource_type: str | None = None,
+    difficulty: int | None = Query(default=None, ge=1, le=5),
+    max_minutes: int | None = Query(default=None, ge=1, le=3000),
     limit: int = Query(default=100, ge=1, le=200),
 ) -> dict:
     return {
         "resources": repo().list_resources(
             query=q,
+            track_slug=track_slug,
             node_slug=node_slug,
             resource_type=resource_type,
+            difficulty=difficulty,
+            max_minutes=max_minutes,
             limit=limit,
         )
     }
@@ -201,10 +214,21 @@ async def generate_lesson_content(
 @app.get("/api/tasks")
 async def tasks(
     node_slug: str | None = None,
+    track_slug: str | None = None,
     status: str | None = None,
     limit: int = Query(default=100, ge=1, le=200),
 ) -> dict:
-    return {"tasks": repo().list_tasks(node_slug=node_slug, status=status, limit=limit)}
+    return {"tasks": repo().list_tasks(node_slug=node_slug, track_slug=track_slug, status=status, limit=limit)}
+
+
+@app.patch("/api/tasks/{task_id}")
+async def update_task(task_id: int, patch: TaskPatch) -> dict:
+    if patch.status is None:
+        raise HTTPException(status_code=400, detail="No task status provided")
+    task = repo().update_task_status(task_id, patch.status)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
 
 
 @app.get("/api/progress")
@@ -225,8 +249,24 @@ async def inbox(
     limit: int = Query(default=50, ge=1, le=100),
     q: str | None = None,
     node_slug: str | None = None,
+    quality: str | None = None,
+    favorite: bool | None = None,
+    read: bool | None = None,
+    only_pending: bool = False,
+    include_noise: bool = False,
 ) -> dict:
-    return {"items": repo().list_inbox(limit=limit, query=q, node_slug=node_slug)}
+    return {
+        "items": repo().list_inbox(
+            limit=limit,
+            query=q,
+            node_slug=node_slug,
+            quality=quality,
+            favorite=favorite,
+            read=read,
+            only_pending=only_pending,
+            include_noise=include_noise,
+        )
+    }
 
 
 @app.get("/api/radar")

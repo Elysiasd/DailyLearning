@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import asyncio
 from pathlib import Path
 
+from backend.app.config import Settings
 from backend.app.database import RadarRepository
 from backend.app.domain import SourceItem
 from backend.app.domain import LearningActionCard
+from backend.app.services.learning_mapper import classify_information_quality, classify_pending_source_items
 from backend.app.services.learning_seed import load_learning_seed
+from backend.app.services.sources.frontier import parse_arxiv_feed, parse_github_items, parse_huggingface_models
 
 
 def item(title: str = "Codex 桌面版插件问题") -> SourceItem:
@@ -30,6 +34,89 @@ def item(title: str = "Codex 桌面版插件问题") -> SourceItem:
 
 
 class RepositoryTest(unittest.TestCase):
+    def test_quality_classifier_uses_action_verbs_from_triage_workflow(self) -> None:
+        tool_quality = classify_information_quality(item("Claude Code API 配置教程"), None, 0.8)
+        self.assertEqual(tool_quality[:2], ("工具动态", "转任务"))
+
+        learning = item("Agent 学习路线和开源项目汇总")
+        learning.abstract = "这是一份包含课程、论文、GitHub 项目和复现实验的长篇学习指南。" * 20
+        learning_quality = classify_information_quality(learning, None, 0.7)
+        self.assertEqual(learning_quality[:2], ("高价值学习线索", "收藏"))
+
+    def test_classification_works_without_llm_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "radar.sqlite"
+            repo = RadarRepository(db_path)
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+            repo.upsert_source_items([item("Claude Code API 配置教程")])
+            settings = Settings(
+                database_path=db_path,
+                timezone="Asia/Shanghai",
+                daily_time="09:00",
+                collect_on_startup=False,
+                linux_do_feed_urls=[],
+                linux_do_user_agent="test",
+                llm_base_url=None,
+                llm_api_key=None,
+                llm_model=None,
+                cors_origins=[],
+            )
+
+            result = asyncio.run(classify_pending_source_items(settings, repo, limit=5, source="linux.do"))
+            inbox = repo.list_inbox(quality="工具动态")
+
+            self.assertFalse(result["llm_configured"])
+            self.assertEqual(result["classified_count"], 1)
+            self.assertEqual(inbox[0]["action_card"]["recommended_action"], "转任务")
+
+    def test_frontier_source_parsers_create_standard_source_items(self) -> None:
+        arxiv_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>http://arxiv.org/abs/2605.00001v1</id>
+            <title>Agentic Retrieval Augmented Generation for LLMs</title>
+            <summary>A paper about LLM agents, RAG, evaluation, and tool use.</summary>
+            <published>2026-05-01T00:00:00Z</published>
+            <author><name>Ada Researcher</name></author>
+          </entry>
+        </feed>
+        """
+        github_payload = {
+            "items": [
+                {
+                    "id": 123,
+                    "full_name": "example/agent-rag",
+                    "html_url": "https://github.com/example/agent-rag",
+                    "description": "Open source LLM Agent and RAG toolkit.",
+                    "topics": ["llm", "agent", "rag"],
+                    "stargazers_count": 500,
+                    "pushed_at": "2026-05-01T00:00:00Z",
+                    "owner": {"login": "example"},
+                    "language": "Python",
+                }
+            ]
+        }
+        hf_payload = [
+            {
+                "modelId": "example/llm-agent-model",
+                "pipeline_tag": "text-generation",
+                "tags": ["llm", "agent"],
+                "likes": 12,
+                "downloads": 1000,
+                "lastModified": "2026-05-01T00:00:00Z",
+            }
+        ]
+
+        arxiv_item = parse_arxiv_feed(arxiv_xml)[0]
+        github_item = parse_github_items(github_payload)[0]
+        hf_item = parse_huggingface_models(hf_payload)[0]
+
+        self.assertEqual(arxiv_item.source_kind, "paper")
+        self.assertEqual(github_item.source_kind, "code")
+        self.assertEqual(hf_item.source_kind, "model")
+        self.assertIn("Agent", set(arxiv_item.topics + github_item.topics + hf_item.topics))
+
     def test_upsert_creates_pending_digest_and_deduplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = RadarRepository(Path(tmp) / "radar.sqlite")
@@ -172,6 +259,221 @@ class RepositoryTest(unittest.TestCase):
             lesson = repo.get_lesson("api-integration")
             self.assertIsNotNone(lesson)
             self.assertIn("OpenAI 兼容 API 集成", lesson["node_title"])
+
+    def test_dashboard_returns_stable_learning_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+            source_id = repo.upsert_source_items([item()])[0]
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=source_id,
+                    node_slug="coding-agent-workflow",
+                    node_title="Coding Agent 工作流",
+                    track_slug="agent-workflow",
+                    track_title="Agent 使用技巧",
+                    action_type="try",
+                    headline="把这条信息归到「Coding Agent 工作流」",
+                    why_relevant="测试动作卡",
+                    next_action="先看原文。",
+                    difficulty=2,
+                    estimated_minutes=20,
+                    confidence=0.8,
+                    status="ready",
+                    generated_by="rules",
+                )
+            )
+            repo.update_progress("coding-agent-workflow", {"status": "active", "mastery_score": 0.4})
+
+            dashboard = repo.dashboard()
+            self.assertGreaterEqual(dashboard["stats"]["tracks"], 1)
+            self.assertIsNotNone(dashboard["learning_focus"])
+            self.assertGreaterEqual(len(dashboard["recent_resources"]), 1)
+            self.assertGreaterEqual(len(dashboard["next_tasks"]), 1)
+            self.assertGreaterEqual(len(dashboard["inbox_highlights"]), 1)
+            self.assertIn("percent", dashboard["completion"])
+
+    def test_task_status_updates_node_progress(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+
+            task = repo.list_tasks(status="not_started")[0]
+            active = repo.update_task_status(task["id"], "active")
+            self.assertEqual(active["status"], "active")
+
+            progress = repo.list_progress()
+            node = next(item for item in progress if item["node_slug"] == task["node_slug"])
+            self.assertEqual(node["status"], "active")
+            self.assertGreater(node["mastery_score"], 0)
+
+            done = repo.update_task_status(task["id"], "done")
+            self.assertEqual(done["status"], "done")
+            node = next(item for item in repo.list_progress() if item["node_slug"] == task["node_slug"])
+            self.assertIn(node["status"], {"active", "done"})
+            self.assertGreaterEqual(node["done_task_count"], 1)
+
+    def test_progress_start_does_not_leave_active_node_at_full_mastery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+
+            repo.update_progress("transformer-attention", {"status": "done", "mastery_score": 1})
+            active = repo.update_progress("transformer-attention", {"status": "active"})
+
+            self.assertEqual(active["status"], "active")
+            self.assertLess(active["mastery_score"], 1)
+
+    def test_inbox_quality_filter_hides_noise_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+            high_id = repo.upsert_source_items([item("Agent 学习路线和开源项目汇总")])[0]
+            noise = item("抽奖红包闲聊")
+            noise.external_id = "linux_do:noise"
+            noise.abstract = "抽奖红包口令，和学习目标无关。"
+            noise_id = repo.upsert_source_items([noise])[0]
+            tool = item("Claude Code API 代理配置技巧")
+            tool.external_id = "linux_do:tool"
+            tool.abstract = "讨论 Claude Code、API、base_url 和本地开发工具配置。"
+            tool_id = repo.upsert_source_items([tool])[0]
+
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=high_id,
+                    node_slug="react-planning",
+                    node_title="ReAct 与任务规划",
+                    track_slug="agent-architecture",
+                    track_title="Agent 架构",
+                    action_type="study",
+                    headline="Agent 学习路线",
+                    why_relevant="高价值学习线索",
+                    next_action="阅读并收藏。",
+                    quality_label="高价值学习线索",
+                    recommended_action="学习",
+                )
+            )
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=noise_id,
+                    node_slug=None,
+                    node_title=None,
+                    track_slug=None,
+                    track_title=None,
+                    action_type="read",
+                    headline="闲聊噪声",
+                    why_relevant="噪声",
+                    next_action="忽略。",
+                    status="low_priority",
+                    quality_label="闲聊噪声",
+                    recommended_action="忽略",
+                )
+            )
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=tool_id,
+                    node_slug="api-integration",
+                    node_title="OpenAI 兼容 API 集成",
+                    track_slug="ai-dev-skills",
+                    track_title="AI 开发技巧",
+                    action_type="try",
+                    headline="工具动态",
+                    why_relevant="工具动态",
+                    next_action="转成本地实验。",
+                    quality_label="工具动态",
+                    recommended_action="转任务",
+                )
+            )
+
+            default_items = repo.list_inbox()
+            self.assertTrue(any(entry["id"] == high_id for entry in default_items))
+            self.assertFalse(any(entry["id"] == noise_id for entry in default_items))
+            self.assertFalse(any(entry["id"] == tool_id for entry in default_items))
+
+            noise_items = repo.list_inbox(quality="闲聊噪声", include_noise=True)
+            self.assertEqual(noise_items[0]["id"], noise_id)
+            tool_items = repo.list_inbox(quality="工具动态")
+            self.assertEqual(tool_items[0]["id"], tool_id)
+
+    def test_new_ambiguous_action_cards_are_not_reclassified_forever(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            source_id = repo.upsert_source_items([item("模型能力闲聊")])[0]
+
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=source_id,
+                    node_slug=None,
+                    node_title=None,
+                    track_slug=None,
+                    track_title=None,
+                    action_type="read",
+                    headline="待智能归类的学习线索",
+                    why_relevant="标题或内容命中了 大模型算法 相关线索。",
+                    next_action="快速浏览原文。",
+                    difficulty=2,
+                    estimated_minutes=15,
+                    confidence=0.5,
+                    status="ready",
+                    generated_by="rules",
+                    quality_label="待判断",
+                    recommended_action="阅读",
+                )
+            )
+            self.assertEqual(len(repo.list_unclassified_source_items(limit=5, source="linux.do")), 1)
+
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=source_id,
+                    node_slug=None,
+                    node_title=None,
+                    track_slug=None,
+                    track_title=None,
+                    action_type="read",
+                    headline="待智能归类的学习线索",
+                    why_relevant="规则无法确定价值，适合快速 triage。 命中主题: 大模型算法。",
+                    next_action="快速浏览原文。",
+                    difficulty=2,
+                    estimated_minutes=15,
+                    confidence=0.5,
+                    status="ready",
+                    generated_by="rules",
+                    quality_label="待判断",
+                    recommended_action="阅读",
+                )
+            )
+            self.assertEqual(repo.list_unclassified_source_items(limit=5, source="linux.do"), [])
+
+    def test_resource_filters_by_track_difficulty_and_time(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+
+            resources = repo.list_resources(
+                track_slug="llm-foundations",
+                difficulty=3,
+                max_minutes=500,
+            )
+            self.assertGreaterEqual(len(resources), 1)
+            self.assertTrue(all(resource["track_slug"] == "llm-foundations" for resource in resources))
+            self.assertTrue(all(resource["difficulty"] <= 3 for resource in resources))
+
+    def test_dashboard_today_fills_two_resource_slots_when_possible(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+            repo.update_progress("deep-learning-basics", {"status": "active"})
+
+            today = repo.dashboard()["today"]
+            self.assertIsNotNone(today["focus_node"])
+            self.assertGreaterEqual(len(today["resources"]), 2)
 
 
 if __name__ == "__main__":

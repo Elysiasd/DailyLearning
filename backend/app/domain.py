@@ -101,6 +101,8 @@ class LearningActionCard:
     confidence: float = 0.0
     status: str = "ready"
     generated_by: str = "rules"
+    quality_label: str = "待判断"
+    recommended_action: str = "阅读"
 
 
 @dataclass

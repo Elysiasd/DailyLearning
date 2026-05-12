@@ -9,7 +9,7 @@ from .llm import LLMClient
 
 
 NODE_KEYWORDS: dict[str, list[str]] = {
-    "transformer-attention": ["transformer", "attention", "架构", "上下文窗口", "context window"],
+    "transformer-attention": ["transformer", "attention", "self-attention", "q/k/v", "位置编码"],
     "tokenization-context": ["token", "上下文", "prompt", "提示词", "context", "压缩"],
     "instruction-tuning": ["sft", "rlhf", "dpo", "指令微调", "对齐", "alignment"],
     "deep-learning-basics": ["训练", "反向传播", "优化器", "loss", "神经网络", "深度学习"],
@@ -59,24 +59,76 @@ def _haystack(item: SourceItem) -> str:
     return f"{item.title}\n{item.abstract}\n{' '.join(item.topics)}\n{item.raw_category or ''}".lower()
 
 
+def classify_information_quality(item: SourceItem, node: dict[str, Any] | None, confidence: float) -> tuple[str, str, str]:
+    text = _haystack(item)
+    if item.source_kind != "community":
+        return "高价值学习线索", "阅读", "来源是论文、代码或模型类信息，优先进入学习流程。"
+
+    noise_terms = ["抽奖", "红包", "口令", "灌水", "水帖", "闲聊", "求赞", "招聘", "招募令"]
+    tool_terms = [
+        "codex", "claude code", "cursor", "api", "base_url", "apikey", "key", "反代",
+        "配置", "部署", "报错", "插件", "skill", "sdk", "模型供应商", "代理"
+    ]
+    learning_terms = [
+        "学习路线", "教程", "指南", "论文", "paper", "github", "开源", "复现",
+        "agent", "rag", "mcp", "lora", "微调", "评测", "benchmark", "课程", "资源"
+    ]
+
+    has_noise = any(term in text for term in noise_terms)
+    has_tool = any(term in text for term in tool_terms)
+    has_learning = any(term in text for term in learning_terms)
+    content_size = len(item.abstract or "")
+
+    if has_noise and not has_learning and not has_tool:
+        return "闲聊噪声", "忽略", "内容更像社区互动，暂不进入主学习流。"
+    if has_tool:
+        return "工具动态", "转任务", "它可能影响本地 AI 开发工具链，适合转成小实验。"
+    if has_learning and (confidence >= 0.45 or item.relevance_score >= 8 or content_size >= 800):
+        return "高价值学习线索", "收藏", "它包含可挂到路线节点的学习材料或实践经验。"
+    if item.relevance_score < 5 and content_size < 300:
+        return "闲聊噪声", "忽略", "有效学习信号较弱，默认降到低优先级。"
+    return "待判断", "重新归类", "规则无法确定价值，适合快速 triage。"
+
+
 def choose_node_by_rules(item: SourceItem, nodes: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, float]:
     by_slug = {node["slug"]: node for node in nodes}
     scores: dict[str, float] = {}
-    haystack = _haystack(item)
+    title = item.title.lower()
+    abstract = (item.abstract or "").lower()
+    category = (item.raw_category or "").lower()
+    haystack = f"{title}\n{abstract}\n{category}"
 
     for slug, keywords in NODE_KEYWORDS.items():
-        hits = sum(1 for keyword in keywords if keyword.lower() in haystack)
-        if hits:
-            scores[slug] = scores.get(slug, 0.0) + hits * 1.4
+        score = 0.0
+        for keyword in keywords:
+            lowered = keyword.lower()
+            if lowered in title:
+                score += 2.4
+            if lowered in abstract:
+                score += 0.9
+            if lowered in category:
+                score += 0.4
+        if score:
+            scores[slug] = scores.get(slug, 0.0) + score
 
     for topic in item.topics:
         for slug in TOPIC_NODE_HINTS.get(topic, []):
-            scores[slug] = scores.get(slug, 0.0) + 1.1
+            scores[slug] = scores.get(slug, 0.0) + 0.45
 
     if item.source_kind == "community":
         for slug in ("coding-agent-workflow", "api-integration", "local-ai-web-app"):
             if slug in scores:
-                scores[slug] += 0.4
+                scores[slug] += 0.7
+        if "开发调优" in (item.raw_category or ""):
+            for slug in ("api-integration", "coding-agent-workflow"):
+                scores[slug] = scores.get(slug, 0.0) + 1.2
+
+    if "agent" in title or "智能体" in title:
+        scores["react-planning"] = scores.get("react-planning", 0.0) + 1.6
+    if "codex" in title or "claude code" in title or "cursor" in title:
+        scores["coding-agent-workflow"] = scores.get("coding-agent-workflow", 0.0) + 2.2
+    if "api" in title or "key" in title or "base_url" in title or "反代" in title:
+        scores["api-integration"] = scores.get("api-integration", 0.0) + 2.0
 
     ranked = sorted(
         ((score, slug) for slug, score in scores.items() if slug in by_slug),
@@ -85,15 +137,27 @@ def choose_node_by_rules(item: SourceItem, nodes: list[dict[str, Any]]) -> tuple
     if not ranked:
         return None, 0.0
     score, slug = ranked[0]
-    confidence = min(0.92, 0.35 + score / 8)
+    if score < 1.6:
+        return None, 0.18
+    confidence = min(0.92, 0.28 + score / 9)
     return by_slug[slug], round(confidence, 2)
 
 
 def build_rule_action(source_item_id: int, item: SourceItem, node: dict[str, Any] | None, confidence: float) -> LearningActionCard:
+    quality_label, recommended_action, quality_reason = classify_information_quality(item, node, confidence)
     if node:
         headline = f"把这条信息归到「{node['title']}」"
-        why = f"标题或内容命中了 {', '.join(item.topics[:3]) or node['title']} 相关线索。"
-        next_action = f"先看原文 10 分钟，记录它对「{node['title']}」的一个可实践启发。"
+        why = f"{quality_reason} 命中主题: {', '.join(item.topics[:3]) or node['title']}。"
+        if recommended_action == "转任务":
+            next_action = f"打开原文，抽取一个能在本地复现的小步骤，挂到「{node['title']}」。"
+        elif recommended_action == "收藏":
+            next_action = f"先收藏原文，再提取它对「{node['title']}」最有价值的一条学习材料。"
+        elif recommended_action == "重新归类":
+            next_action = "快速核对标题、板块和正文片段，必要时重新归入更合适的学习节点。"
+        elif recommended_action == "忽略":
+            next_action = "低优先级处理；除非标题强相关，否则直接忽略。"
+        else:
+            next_action = f"先看原文 10 分钟，记录它对「{node['title']}」的一个可实践启发。"
         difficulty = max(1, min(5, int(node.get("difficulty", 2))))
         estimated = 30 if item.source_kind == "community" else 60
         return LearningActionCard(
@@ -109,8 +173,10 @@ def build_rule_action(source_item_id: int, item: SourceItem, node: dict[str, Any
             difficulty=difficulty,
             estimated_minutes=estimated,
             confidence=confidence,
-            status="ready",
+            status="low_priority" if quality_label == "闲聊噪声" else "ready",
             generated_by="rules",
+            quality_label=quality_label,
+            recommended_action=recommended_action,
         )
 
     return LearningActionCard(
@@ -126,8 +192,10 @@ def build_rule_action(source_item_id: int, item: SourceItem, node: dict[str, Any
         difficulty=2,
         estimated_minutes=15,
         confidence=0.1,
-        status="pending",
+        status="low_priority" if quality_label == "闲聊噪声" else "pending",
         generated_by="rules",
+        quality_label=quality_label,
+        recommended_action=recommended_action,
     )
 
 
@@ -163,6 +231,8 @@ def normalize_llm_action(
         confidence=_clamp_float(data.get("confidence"), 0, 1, max(fallback.confidence, 0.5)),
         status="ready",
         generated_by="llm",
+        quality_label=fallback.quality_label,
+        recommended_action=fallback.recommended_action,
     )
 
 
