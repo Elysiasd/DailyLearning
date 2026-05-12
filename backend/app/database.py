@@ -1573,6 +1573,50 @@ class RadarRepository:
             "source_mix": stats.get("by_source", []),
         }
 
+    def study_today(self) -> dict[str, Any]:
+        stats = self.stats()
+        tasks = self.list_tasks(limit=20)
+        active_task = next((task for task in tasks if task.get("status") == "active"), None)
+        next_task = active_task or next((task for task in tasks if task.get("status") == "not_started"), None)
+        progress = self.list_progress(limit=300)
+        active_nodes = [item for item in progress if item.get("status") == "active"]
+        not_started_nodes = [item for item in progress if item.get("status") == "not_started"]
+        focus_node = None
+        if next_task:
+            focus_node = next((item for item in progress if item.get("node_slug") == next_task.get("node_slug")), None)
+        if focus_node is None:
+            focus_node = active_nodes[0] if active_nodes else (not_started_nodes[0] if not_started_nodes else (progress[0] if progress else None))
+
+        lesson = self.get_lesson(focus_node["node_slug"]) if focus_node else None
+        resources = self.list_resources(node_slug=focus_node["node_slug"], limit=2) if focus_node else []
+        if len(resources) < 2:
+            seen = {resource.get("external_id") for resource in resources}
+            for resource in self.list_resources(limit=8):
+                if resource.get("external_id") in seen:
+                    continue
+                resources.append(resource)
+                seen.add(resource.get("external_id"))
+                if len(resources) >= 2:
+                    break
+        inbox = self.list_inbox(limit=3, include_noise=False)
+        task_status = stats.get("task_status", {})
+
+        return {
+            "stats": stats,
+            "focus_node": focus_node,
+            "lesson": self._lesson_to_brief(lesson) if lesson else None,
+            "task": next_task,
+            "resources": resources[:2],
+            "inbox": inbox[:3],
+            "task_counts": {
+                "active": int(task_status.get("active") or 0),
+                "not_started": int(task_status.get("not_started") or 0),
+                "done": int(task_status.get("done") or 0),
+                "skipped": int(task_status.get("skipped") or 0),
+            },
+            "suggestion": self._today_suggestion(focus_node, next_task, resources, inbox),
+        }
+
     def list_progress(self, *, limit: int = 200) -> list[dict[str, Any]]:
         with closing(self.connect()) as conn:
             rows = conn.execute(
@@ -1781,6 +1825,59 @@ class RadarRepository:
             "practice_prompt": row["practice_prompt"],
             "further_reading": _loads(row["further_reading_json"], []),
         }
+
+    def _lesson_to_brief(self, lesson: dict[str, Any]) -> dict[str, Any]:
+        terms = lesson.get("key_terms") or []
+        term_cards = []
+        for term in terms[:5]:
+            if isinstance(term, str):
+                term_cards.append({"term": term, "explanation": ""})
+            else:
+                term_cards.append({
+                    "term": term.get("term", ""),
+                    "explanation": self._trim_text(term.get("explanation", ""), 96),
+                })
+        key_points = [
+            self._trim_text(lesson.get("overview", ""), 150),
+            self._trim_text(lesson.get("mental_model", ""), 150),
+        ]
+        key_points = [point for point in key_points if point]
+        return {
+            "node_slug": lesson.get("node_slug"),
+            "node_title": lesson.get("node_title"),
+            "track_title": lesson.get("track_title"),
+            "headline": self._trim_text(lesson.get("overview", ""), 180),
+            "key_points": key_points[:3],
+            "terms": term_cards,
+            "example": self._trim_text(lesson.get("mini_example", ""), 220),
+            "today_action": self._trim_text(lesson.get("practice_prompt", ""), 180),
+            "deep_read_available": bool(lesson.get("plain_explanation") or lesson.get("learn_steps")),
+        }
+
+    def _today_suggestion(
+        self,
+        focus_node: dict[str, Any] | None,
+        task: dict[str, Any] | None,
+        resources: list[dict[str, Any]],
+        inbox: list[dict[str, Any]],
+    ) -> str:
+        if not focus_node:
+            return "先导入学习路线，再从第一个知识点开始。"
+        if task and task.get("status") == "active":
+            return "今天先收尾正在进行的任务，别继续加新材料。"
+        if task:
+            return "先读 3 分钟短讲义，再启动一个可交付任务。"
+        if resources:
+            return "今天先看一个精选资源，再把它转成自己的笔记或小实验。"
+        if inbox:
+            return "先处理三条高价值情报，留下能服务当前节点的内容。"
+        return "先打开学堂短讲义，确认这个节点是否值得继续。"
+
+    def _trim_text(self, value: str | None, limit: int) -> str:
+        text = " ".join(str(value or "").split())
+        if len(text) <= limit:
+            return text
+        return text[: max(0, limit - 1)].rstrip() + "…"
 
     def _row_to_resource(self, row: sqlite3.Row) -> dict[str, Any]:
         return {

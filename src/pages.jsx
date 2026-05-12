@@ -9,11 +9,9 @@ import {
   Clock,
   ExternalLink,
   FileText,
-  Filter,
   Inbox,
   Layers3,
   ListChecks,
-  Play,
   RefreshCw,
   Star,
   Target,
@@ -38,228 +36,126 @@ import {
   ErrorState,
   IconButton,
   OpenLink,
-  ProgressBar,
   SectionHeading,
   StatusPill,
   Tag
 } from './ui.jsx';
-import { PRODUCT_GOAL } from './goal';
 
 function scrollToLessonSection(id) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-export function DashboardPage({ dashboard, onNavigate, onOpenLesson, onProgress, onCollect, onClassify, loading }) {
-  if (!dashboard) {
-    return <EmptyState icon={BarChart3} title="暂无总览数据" description="后端启动后会自动聚合路线、资源、任务和情报。" />;
+export function DashboardPage({ studyToday, dashboard, onNavigate, onOpenLesson, onTaskStatus, onCollect, onClassify, loading }) {
+  const stats = studyToday?.stats || dashboard?.stats || {};
+  const lesson = studyToday?.lesson;
+  const task = studyToday?.task;
+  const node = studyToday?.focus_node;
+  const taskCounts = studyToday?.task_counts || {};
+
+  if (!studyToday && !dashboard) {
+    return <EmptyState icon={BarChart3} title="暂无学习台数据" description="后端启动后会自动聚合今日节点、短讲义、任务和情报。" />;
   }
 
-  const stats = dashboard.stats || {};
-  const focus = dashboard.learning_focus;
-  const completion = dashboard.completion || {};
-  const today = dashboard.today || {};
-  const signalCards = [
-    ['路线', stats.tracks || 0, 'tracks', BookOpen],
-    ['讲义', stats.lessons || 0, 'lessons', FileText],
-    ['资源', stats.resources || 0, 'resources', Archive],
-    ['情报卡', stats.action_cards || 0, 'inbox', Inbox]
-  ];
-
   return (
-    <section className="dashboard-grid">
-      <section className="hero-console">
+    <section className="study-desk">
+      <section className="today-hero">
         <div>
-          <span className="eyebrow">AI Frontier Learning Command Center</span>
-          <h2>把今天的信息变成下一步学习动作</h2>
-          <p>路线、学堂、资源、社区情报和实战任务现在汇总到一个本地驾驶舱里。优先处理学习焦点，再清理情报和任务。</p>
+          <span className="eyebrow">今日学习台</span>
+          <h2>{lesson?.node_title || node?.node_title || '先选一个知识点开始'}</h2>
+          <p>{studyToday?.suggestion || '今天只推进一个知识点：先读短讲义，再完成一个可交付任务。'}</p>
         </div>
         <div className="hero-actions">
-          <button className="primary-button" onClick={() => onNavigate('lessons')}>
-            <BookOpen size={18} />
-            进入学堂
-          </button>
-          <button className="secondary-button" onClick={onCollect} disabled={loading}>
-            <RefreshCw size={18} />
-            抓取情报
-          </button>
-          <button className="secondary-button" onClick={onClassify} disabled={loading}>
-            <Layers3 size={18} />
-            归类
-          </button>
+          {node && (
+            <button className="primary-button" onClick={() => onOpenLesson(node.node_slug)}>
+              <BookOpen size={18} />
+              读 3 分钟
+            </button>
+          )}
+          {task && (
+            <button className="secondary-button" onClick={() => onTaskStatus(task.id, task.status === 'active' ? 'done' : 'active')}>
+              <Target size={18} />
+              {task.status === 'active' ? '完成任务' : '开始任务'}
+            </button>
+          )}
         </div>
       </section>
 
-      <div className="signal-strip">
-        {signalCards.map(([label, value, viewKey, Icon]) => (
-          <button className="signal-card" key={label} onClick={() => onNavigate(viewKey)}>
-            <Icon size={20} />
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </button>
-        ))}
-      </div>
+      <article className="study-card primary-study-card">
+        <SectionHeading eyebrow={lesson?.track_title || node?.track_title || '学习焦点'} title="短讲义" description={lesson?.headline || '暂无讲义内容，先进入学堂选择一个知识点。'} />
+        <div className="brief-list">
+          {(lesson?.key_points || []).slice(0, 2).map((point) => <p key={point}>{point}</p>)}
+          {lesson?.example && <p><strong>最小例子：</strong>{lesson.example}</p>}
+        </div>
+        <div className="term-strip">
+          {(lesson?.terms || []).slice(0, 5).map((term) => <Tag key={term.term}>{term.term}</Tag>)}
+        </div>
+        <div className="card-actions">
+          {node && <button className="primary-small" onClick={() => onOpenLesson(node.node_slug)}>打开学堂</button>}
+          <button className="secondary-button" onClick={() => onNavigate('tracks')}>看路线</button>
+        </div>
+      </article>
 
-      <article className="command-card focus-card mission-card">
-        <SectionHeading
-          eyebrow="今日主线"
-          title={today.focus_node?.node_title || focus?.node_title || '从第一条路线开始'}
-          description={today.suggestion || (focus ? `${focus.track_title} / ${focus.phase}` : '暂无节点时，先运行 seed-resources 初始化学习内容。')}
-          action={focus && <StatusPill status={focus.status} labels={STATUS_LABELS} />}
-        />
-        {focus ? (
+      <article className="study-card task-focus-card">
+        <SectionHeading eyebrow="今天只做一个" title={task?.title || '暂无推荐任务'} description={task?.goal || '从任务页选择一个练习，用交付物验证理解。'} />
+        {task ? (
           <>
-            <div className="focus-meter">
-              <span>掌握度 {Math.round((focus.mastery_score || 0) * 100)}%</span>
-              <ProgressBar value={focus.mastery_score || 0} />
+            <div className="task-steps compact">
+              {(task.steps || []).slice(0, 3).map((step) => <span key={step}>{step}</span>)}
+            </div>
+            <div className="deliverable">
+              <strong>交付物</strong>
+              <span>{task.deliverable}</span>
             </div>
             <div className="card-actions">
-              <button className="secondary-button" onClick={() => onOpenLesson(focus.node_slug)}>
-                <FileText size={17} />
-                打开学堂
-              </button>
-              <button className="primary-small" onClick={() => onProgress(focus.node_slug, { status: 'active' })}>
-                <Play size={16} />
-                开始
-              </button>
-              <button className="primary-small" onClick={() => onProgress(focus.node_slug, { status: 'done', mastery_score: 1 })}>
-                <Check size={16} />
-                完成
+              <Tag tone="blue">{minutes(task.estimated_minutes)}</Tag>
+              <StatusPill status={task.status || 'not_started'} labels={STATUS_LABELS} />
+              <button className="primary-small" onClick={() => onTaskStatus(task.id, task.status === 'active' ? 'done' : 'active')}>
+                {task.status === 'active' ? '完成' : '开始'}
               </button>
             </div>
           </>
         ) : (
-          <EmptyState icon={BookOpen} title="暂无学习焦点" />
+          <EmptyState icon={Target} title="暂无任务" description="先到学习路线或任务页选择一个节点。" />
         )}
       </article>
 
-      <article className="command-card">
-        <SectionHeading eyebrow="进度趋势" title={`${Math.round((completion.percent || 0) * 100)}% 完成`} description={`${completion.done_nodes || 0}/${completion.total_nodes || 0} 个节点完成`} />
-        <ProgressBar value={completion.percent || 0} />
-        <div className="metric-grid">
-          <span><strong>{completion.active_nodes || 0}</strong>进行中</span>
-          <span><strong>{completion.blocked_nodes || 0}</strong>卡住</span>
-          <span><strong>{stats.favorites || 0}</strong>收藏</span>
-        </div>
-      </article>
-
-      <article className="command-card">
-        <SectionHeading eyebrow="今日任务" title={today.task?.title || '选择一个可交付任务'} description={today.task ? `${today.task.track_title} / ${minutes(today.task.estimated_minutes)}` : '从实战任务页启动一个任务。'} />
-        <div className="mini-list">
-          {(today.resources || []).slice(0, 2).map((resource) => (
-            <button key={resource.external_id} onClick={() => onNavigate('resources')}>
+      <article className="study-card">
+        <SectionHeading eyebrow="精选资源" title="只打开两个" action={<button className="text-button" onClick={() => onNavigate('resources')}>资源库</button>} />
+        <div className="mini-list quiet">
+          {(studyToday?.resources || []).map((resource) => (
+            <a key={resource.external_id} href={resource.url} target="_blank" rel="noreferrer">
               <span>{resource.title}</span>
               <Tag tone="blue">{minutes(resource.estimated_minutes)}</Tag>
-            </button>
+            </a>
           ))}
-          {today.task && (
-            <button onClick={() => onNavigate('tasks')}>
-              <span>{today.task.title}</span>
-              <Tag tone="teal">执行</Tag>
-            </button>
-          )}
-          {!today.task && (!today.resources || today.resources.length === 0) && <EmptyState icon={Target} title="暂无今日建议" />}
+          {(studyToday?.resources || []).length === 0 && <EmptyState icon={Archive} title="暂无资源" />}
         </div>
       </article>
 
-      <article className="command-card wide">
-        <SectionHeading eyebrow="待处理情报" title="高价值动作卡" action={<button className="text-button" onClick={() => onNavigate('inbox')}>查看全部</button>} />
-        <div className="mini-list">
-          {(dashboard.inbox_highlights || []).slice(0, 5).map((item) => (
+      <article className="study-card">
+        <SectionHeading eyebrow="情报" title="最多处理三条" action={<button className="text-button" onClick={() => onNavigate('inbox')}>查看情报</button>} />
+        <div className="mini-list quiet">
+          {(studyToday?.inbox || []).map((item) => (
             <button key={item.id} onClick={() => onNavigate('inbox')}>
               <span>{item.action_card?.headline || item.title}</span>
-              <Tag tone={item.action_card?.status === 'pending' ? 'amber' : 'teal'}>{item.action_card?.status === 'pending' ? '待归类' : item.source}</Tag>
+              <Tag tone={item.action_card?.status === 'pending' ? 'amber' : 'teal'}>{item.action_card?.quality_label || item.source}</Tag>
             </button>
           ))}
-          {(dashboard.inbox_highlights || []).length === 0 && <EmptyState icon={Inbox} title="暂无待处理情报" />}
+          {(studyToday?.inbox || []).length === 0 && <EmptyState icon={Inbox} title="暂无待处理情报" />}
         </div>
       </article>
 
-      <article className="command-card wide">
-        <SectionHeading eyebrow="下一批任务" title="把学习推进到可交付" action={<button className="text-button" onClick={() => onNavigate('tasks')}>查看任务</button>} />
-        <div className="mini-list">
-          {(dashboard.next_tasks || []).slice(0, 5).map((task) => (
-            <button key={task.id} onClick={() => onNavigate('tasks')}>
-              <span>{task.title}</span>
-              <Tag tone="blue">{minutes(task.estimated_minutes)}</Tag>
-            </button>
-          ))}
-          {(dashboard.next_tasks || []).length === 0 && <EmptyState icon={Target} title="暂无实战任务" />}
+      <article className="study-card calm-stats">
+        <SectionHeading eyebrow="学习库存" title="只看有用数字" />
+        <div className="metric-grid">
+          <span><strong>{taskCounts.active || 0}</strong>进行中任务</span>
+          <span><strong>{taskCounts.done || 0}</strong>已完成任务</span>
+          <span><strong>{stats.resources || 0}</strong>资源</span>
+          <span><strong>{stats.action_cards || 0}</strong>情报</span>
         </div>
-      </article>
-    </section>
-  );
-}
-
-export function GoalPage({ onNavigate }) {
-  return (
-    <section className="goal-workbench">
-      <article className="goal-hero">
-        <div>
-          <span className="eyebrow">Product Goal</span>
-          <h2>{PRODUCT_GOAL.title}</h2>
-          <p>{PRODUCT_GOAL.subtitle}</p>
-        </div>
-        <div className="goal-actions">
-          <button className="primary-button" onClick={() => onNavigate('dashboard')}>
-            回到总览
-          </button>
-          <button className="secondary-button" onClick={() => onNavigate('lessons')}>
-            进入学堂
-          </button>
-        </div>
-      </article>
-
-      <article className="command-card goal-card">
-        <SectionHeading eyebrow="原则" title="系统应该坚持什么" />
-        <div className="goal-list">
-          {PRODUCT_GOAL.principles.map((item) => (
-            <div key={item}>
-              <Check size={17} />
-              <span>{item}</span>
-            </div>
-          ))}
-        </div>
-      </article>
-
-      <article className="command-card goal-card">
-        <SectionHeading eyebrow="界面职责" title="每个页面回答一个问题" />
-        <div className="goal-surface-grid">
-          {PRODUCT_GOAL.surfaces.map(([name, description]) => (
-            <div key={name}>
-              <strong>{name}</strong>
-              <span>{description}</span>
-            </div>
-          ))}
-        </div>
-      </article>
-
-      <article className="command-card goal-card wide">
-        <SectionHeading eyebrow="近期优先级" title="下一阶段只推进这些事" />
-        <ol className="goal-ordered">
-          {PRODUCT_GOAL.priorities.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ol>
-      </article>
-
-      <article className="command-card goal-card">
-        <SectionHeading eyebrow="验收标准" title="怎么算真正可用" />
-        <div className="goal-list">
-          {PRODUCT_GOAL.acceptance.map((item) => (
-            <div key={item}>
-              <Check size={17} />
-              <span>{item}</span>
-            </div>
-          ))}
-        </div>
-      </article>
-
-      <article className="command-card goal-card">
-        <SectionHeading eyebrow="以后再做" title="先不进入当前 MVP" />
-        <div className="tag-row">
-          {PRODUCT_GOAL.later.map((item) => (
-            <Tag key={item} tone="blue">{item}</Tag>
-          ))}
+        <div className="card-actions">
+          <button className="secondary-button" onClick={onClassify} disabled={loading}>归类情报</button>
+          <button className="secondary-button" onClick={onCollect} disabled={loading}>抓取情报</button>
         </div>
       </article>
     </section>
@@ -271,13 +167,11 @@ export function TrackCard({ track, active, onOpen }) {
     <button className={active ? 'track-card active' : 'track-card'} onClick={() => onOpen(track.slug)}>
       <div className="track-top">
         <span>{track.level}</span>
-        <strong>{Math.round((track.completion || 0) * 100)}%</strong>
+        <strong>{track.node_count || 0} 节点</strong>
       </div>
       <h3>{track.title}</h3>
       <p>{track.description}</p>
-      <ProgressBar value={track.completion || 0} />
       <div className="meta-row">
-        <span>{track.node_count || 0} 节点</span>
         <span>{track.resource_count || 0} 资源</span>
         <span>{track.task_count || 0} 任务</span>
       </div>
@@ -285,8 +179,7 @@ export function TrackCard({ track, active, onOpen }) {
   );
 }
 
-function NodeRow({ node, onProgress, onOpenLesson }) {
-  const status = node.progress?.status || 'not_started';
+function NodeRow({ node, onOpenLesson }) {
   return (
     <article className="node-row">
       <div className="node-index">
@@ -302,16 +195,16 @@ function NodeRow({ node, onProgress, onOpenLesson }) {
         </div>
       </div>
       <div className="node-actions">
-        <StatusPill status={status} labels={STATUS_LABELS} />
-        <IconButton title="打开学堂" onClick={() => onOpenLesson(node.slug)}><FileText size={17} /></IconButton>
-        <IconButton title="标记进行中" onClick={() => onProgress(node.slug, { status: 'active' })}><Play size={17} /></IconButton>
-        <IconButton title="标记完成" onClick={() => onProgress(node.slug, { status: 'done', mastery_score: 1 })}><Check size={17} /></IconButton>
+        <button className="secondary-button" onClick={() => onOpenLesson(node.slug)}>
+          <FileText size={17} />
+          学 3 分钟
+        </button>
       </div>
     </article>
   );
 }
 
-export function TracksPage({ tracks, selectedTrack, onOpenTrack, onProgress, onOpenLesson }) {
+export function TracksPage({ tracks, selectedTrack, onOpenTrack, onOpenLesson }) {
   return (
     <section className="split-layout track-workbench">
       <div className="track-list">
@@ -327,7 +220,7 @@ export function TracksPage({ tracks, selectedTrack, onOpenTrack, onProgress, onO
             <SectionHeading eyebrow={selectedTrack.level} title={selectedTrack.title} description={selectedTrack.description} />
             <div className="node-list">
               {(selectedTrack.nodes || []).map((node) => (
-                <NodeRow key={node.slug} node={node} onProgress={onProgress} onOpenLesson={onOpenLesson} />
+                <NodeRow key={node.slug} node={node} onOpenLesson={onOpenLesson} />
               ))}
             </div>
           </>
@@ -368,79 +261,73 @@ function LessonSection({ id, title, children, tone }) {
   );
 }
 
-function LessonReader({ lesson, onProgress }) {
+function shortText(value, limit = 180) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit - 1).trim()}…`;
+}
+
+function LessonReader({ lesson }) {
   if (!lesson) {
     return <EmptyState icon={FileText} title="暂无讲义" description="请选择左侧知识点。" />;
   }
   const resources = uniqueResources([...(lesson.resources || []), ...(lesson.further_reading || [])]);
+  const terms = (lesson.key_terms || []).slice(0, 5);
+  const steps = (lesson.learn_steps || []).slice(0, 3);
+  const firstTask = (lesson.tasks || [])[0];
   return (
     <article className="lesson-reader">
       <header className="lesson-hero" id="overview">
         <div>
           <span className="eyebrow">{lesson.track_title} / {lesson.node_phase}</span>
           <h2>{lesson.node_title}</h2>
-          <p>{lesson.overview}</p>
+          <p>{shortText(lesson.overview, 180)}</p>
         </div>
         <div className="lesson-hero-meta">
           <Difficulty value={lesson.node_difficulty} />
-          <Tag tone="teal">{(lesson.key_terms || []).length} 个术语</Tag>
-          <Tag tone="blue">{(lesson.learn_steps || []).length} 步学习</Tag>
+          <Tag tone="teal">{terms.length} 个核心术语</Tag>
+          {firstTask && <Tag tone="blue">{minutes(firstTask.estimated_minutes)}</Tag>}
         </div>
       </header>
 
-      <div className="lesson-actions">
-        <button className="secondary-button" onClick={() => onProgress(lesson.node_slug, { status: 'active' })}>
-          <Play size={17} />
-          进行中
-        </button>
-        <button className="primary-small" onClick={() => onProgress(lesson.node_slug, { status: 'done', mastery_score: 1 })}>
-          <Check size={17} />
-          完成
-        </button>
-      </div>
-
-      <LessonSection id="plain" title="白话解释" tone="prose">
-        {paragraphs(lesson.plain_explanation).map((text) => <p key={text}>{text}</p>)}
+      <LessonSection id="plain" title="3 分钟理解" tone="prose">
+        {paragraphs(lesson.plain_explanation).slice(0, 2).map((text) => <p key={text}>{shortText(text, 220)}</p>)}
       </LessonSection>
 
-      <LessonSection id="terms" title="核心术语">
+      <LessonSection id="terms" title="必须掌握">
         <div className="term-grid">
-          {(lesson.key_terms || []).map((term) => {
+          {terms.map((term) => {
             const label = typeof term === 'string' ? term : term.term;
             const explanation = typeof term === 'string' ? '' : term.explanation;
             return (
               <div className="term-card" key={label}>
                 <strong>{label}</strong>
-                {explanation && <span>{explanation}</span>}
+                {explanation && <span>{shortText(explanation, 96)}</span>}
               </div>
             );
           })}
         </div>
       </LessonSection>
 
-      <LessonSection id="model" title="理解模型" tone="prose">
-        {paragraphs(lesson.mental_model).map((text) => <p key={text}>{text}</p>)}
-      </LessonSection>
-
       <LessonSection id="example" title="最小例子" tone="example">
-        {paragraphs(lesson.mini_example).map((text) => <p key={text}>{text}</p>)}
+        {paragraphs(lesson.mini_example).slice(0, 1).map((text) => <p key={text}>{shortText(text, 260)}</p>)}
       </LessonSection>
 
-      <LessonSection id="pitfalls" title="常见误区">
-        <ul>{(lesson.common_misunderstandings || []).map((item) => <li key={item}>{item}</li>)}</ul>
-      </LessonSection>
-
-      <LessonSection id="steps" title="推荐学习顺序">
-        <ol>{(lesson.learn_steps || []).map((step) => <li key={step}>{step}</li>)}</ol>
-      </LessonSection>
-
-      <LessonSection id="practice" title="动手练习" tone="practice">
-        {paragraphs(lesson.practice_prompt).map((text) => <p key={text}>{text}</p>)}
+      <LessonSection id="practice" title="今天要做" tone="practice">
+        {firstTask ? (
+          <div className="lesson-task compact-task">
+            <strong>{firstTask.title}</strong>
+            <span>{shortText(firstTask.goal, 150)}</span>
+            <Tag tone="blue">{minutes(firstTask.estimated_minutes)}</Tag>
+          </div>
+        ) : (
+          paragraphs(lesson.practice_prompt).slice(0, 1).map((text) => <p key={text}>{shortText(text, 220)}</p>)
+        )}
       </LessonSection>
 
       <LessonSection id="resources" title="关联资源">
         <div className="lesson-links">
-          {resources.map((resource) => (
+          {resources.slice(0, 3).map((resource) => (
             <a key={resource.url || resource.external_id || resource.title} href={resource.url} target="_blank" rel="noreferrer">
               <span>{resource.title}</span>
               <ExternalLink size={15} />
@@ -450,40 +337,46 @@ function LessonReader({ lesson, onProgress }) {
         </div>
       </LessonSection>
 
-      {(lesson.tasks || []).length > 0 && (
-        <LessonSection id="tasks" title="实战任务">
+      <details className="deep-read-panel">
+        <summary>展开深读讲义</summary>
+        <LessonSection id="model" title="理解模型" tone="prose">
+          {paragraphs(lesson.mental_model).map((text) => <p key={text}>{text}</p>)}
+        </LessonSection>
+        <LessonSection id="pitfalls" title="常见误区">
+          <ul>{(lesson.common_misunderstandings || []).map((item) => <li key={item}>{item}</li>)}</ul>
+        </LessonSection>
+        <LessonSection id="steps" title="推荐学习顺序">
+          <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>
+        </LessonSection>
+        <LessonSection id="tasks" title="更多任务">
           <div className="lesson-task-list">
-            {lesson.tasks.map((task) => (
+            {(lesson.tasks || []).slice(1, 4).map((task) => (
               <div className="lesson-task" key={task.id}>
                 <strong>{task.title}</strong>
-                <span>{task.goal}</span>
+                <span>{shortText(task.goal, 140)}</span>
                 <Tag tone="blue">{minutes(task.estimated_minutes)}</Tag>
               </div>
             ))}
+            {(lesson.tasks || []).length <= 1 && <span className="muted-text">暂无更多任务</span>}
           </div>
         </LessonSection>
-      )}
+      </details>
     </article>
   );
 }
 
-function LessonToc({ lesson, onProgress, activeSection }) {
+function LessonToc({ lesson, activeSection }) {
   if (!lesson) return null;
   const resources = uniqueResources([...(lesson.resources || []), ...(lesson.further_reading || [])]);
+  const firstTask = (lesson.tasks || [])[0];
   return (
     <aside className="lesson-toc">
       <section className="toc-card next-card">
         <span className="eyebrow">下一步</span>
         <h3>{lesson.node_title}</h3>
         <div className="toc-actions">
-          <button className="secondary-button" onClick={() => onProgress(lesson.node_slug, { status: 'active' })}>
-            <Play size={16} />
-            开始学习
-          </button>
-          <button className="primary-small" onClick={() => onProgress(lesson.node_slug, { status: 'done', mastery_score: 1 })}>
-            <Check size={16} />
-            标记完成
-          </button>
+          <button className="secondary-button" onClick={() => scrollToLessonSection('plain')}>读短讲义</button>
+          <button className="primary-small" onClick={() => scrollToLessonSection('practice')}>做任务</button>
         </div>
       </section>
 
@@ -515,20 +408,19 @@ function LessonToc({ lesson, onProgress, activeSection }) {
       <section className="toc-card">
         <span className="eyebrow">任务</span>
         <div className="toc-stack">
-          {(lesson.tasks || []).slice(0, 3).map((task) => (
-            <button key={task.id} onClick={() => scrollToLessonSection('tasks')}>
+          {firstTask ? (
+            <button key={firstTask.id} onClick={() => scrollToLessonSection('practice')}>
               <ListChecks size={15} />
-              <span>{task.title}</span>
+              <span>{firstTask.title}</span>
             </button>
-          ))}
-          {(lesson.tasks || []).length === 0 && <span className="muted-text">暂无实战任务</span>}
+          ) : <span className="muted-text">暂无实战任务</span>}
         </div>
       </section>
     </aside>
   );
 }
 
-export function LessonsPage({ tracks, lessons, selectedLesson, selectedLessonTrackSlug, onSelectTrack, onOpenLesson, onProgress, onRetry, errorMessage }) {
+export function LessonsPage({ tracks, lessons, selectedLesson, selectedLessonTrackSlug, onSelectTrack, onOpenLesson, onRetry, errorMessage }) {
   const [activeSection, setActiveSection] = React.useState('overview');
 
   React.useEffect(() => {
@@ -578,10 +470,10 @@ export function LessonsPage({ tracks, lessons, selectedLesson, selectedLessonTra
       </aside>
 
       <main className="lesson-reading-shell">
-        {errorMessage ? <ErrorState message={errorMessage} onRetry={onRetry} /> : <LessonReader lesson={selectedLesson} onProgress={onProgress} />}
+        {errorMessage ? <ErrorState message={errorMessage} onRetry={onRetry} /> : <LessonReader lesson={selectedLesson} />}
       </main>
 
-      <LessonToc lesson={selectedLesson} onProgress={onProgress} activeSection={activeSection} />
+      <LessonToc lesson={selectedLesson} activeSection={activeSection} />
     </section>
   );
 }
@@ -773,7 +665,7 @@ export function InboxPage({ inbox, filters, onFiltersChange, onSignal, onClassif
   );
 }
 
-function TaskCard({ task, onProgress, onTaskStatus }) {
+function TaskCard({ task, onTaskStatus }) {
   return (
     <article className="task-card">
       <header className="card-header">
@@ -796,13 +688,12 @@ function TaskCard({ task, onProgress, onTaskStatus }) {
         <button className="secondary-button" onClick={() => onTaskStatus(task.id, 'active')}>开始任务</button>
         <button className="primary-small" onClick={() => onTaskStatus(task.id, 'done')}>完成任务</button>
         <button className="secondary-button" onClick={() => onTaskStatus(task.id, 'skipped')}>跳过</button>
-        <button className="secondary-button" onClick={() => onProgress(task.node_slug, { status: 'blocked' })}>卡住</button>
       </footer>
     </article>
   );
 }
 
-export function TasksPage({ tasks, tracks, filters, onFiltersChange, onProgress, onTaskStatus }) {
+export function TasksPage({ tasks, tracks, filters, onFiltersChange, onTaskStatus }) {
   return (
     <>
       <div className="filter-matrix">
@@ -831,54 +722,9 @@ export function TasksPage({ tasks, tracks, filters, onFiltersChange, onProgress,
       </div>
       <section className="task-list">
         {tasks.length === 0 ? <EmptyState icon={Target} title="暂无实战任务" description="换个状态筛选，或先查看学习路线。" /> : tasks.map((task) => (
-          <TaskCard key={task.id} task={task} onProgress={onProgress} onTaskStatus={onTaskStatus} />
+          <TaskCard key={task.id} task={task} onTaskStatus={onTaskStatus} />
         ))}
       </section>
     </>
-  );
-}
-
-function ProgressRow({ item, onProgress, onOpenLesson }) {
-  const status = item.status || 'not_started';
-  return (
-    <article className="progress-row">
-      <div className="progress-main">
-        <span className="eyebrow">{item.track_title} / {item.phase}</span>
-        <h3>{item.node_title}</h3>
-        <div className="meta-row">
-          <span>{item.resource_count} 资源</span>
-          <span>{item.done_task_count || 0}/{item.task_count} 任务</span>
-          <span>掌握度 {Math.round((item.mastery_score || 0) * 100)}%</span>
-        </div>
-        <ProgressBar value={item.mastery_score || 0} />
-        <p className="progress-suggestion">{item.blocked_reason || item.next_suggestion}</p>
-      </div>
-      <div className="node-actions">
-        <StatusPill status={status} labels={STATUS_LABELS} />
-        <IconButton title="打开学堂" onClick={() => onOpenLesson(item.node_slug)}><FileText size={17} /></IconButton>
-        <IconButton title="进行中" onClick={() => onProgress(item.node_slug, { status: 'active' })}><Play size={17} /></IconButton>
-        <IconButton title="完成" onClick={() => onProgress(item.node_slug, { status: 'done', mastery_score: 1 })}><Check size={17} /></IconButton>
-      </div>
-    </article>
-  );
-}
-
-export function ProgressPage({ progress, onProgress, onOpenLesson }) {
-  const done = progress.filter((item) => item.status === 'done').length;
-  const active = progress.filter((item) => item.status === 'active').length;
-  const blocked = progress.filter((item) => item.status === 'blocked').length;
-  return (
-    <section className="progress-workbench">
-      <div className="progress-insights">
-        <article className="command-card"><span>完成节点</span><strong>{done}</strong></article>
-        <article className="command-card"><span>进行中</span><strong>{active}</strong></article>
-        <article className="command-card"><span>卡住</span><strong>{blocked}</strong></article>
-      </div>
-      <section className="progress-list">
-        {progress.length === 0 ? <EmptyState icon={BarChart3} title="暂无进度" /> : progress.map((item) => (
-          <ProgressRow key={item.node_slug} item={item} onProgress={onProgress} onOpenLesson={onOpenLesson} />
-        ))}
-      </section>
-    </section>
   );
 }

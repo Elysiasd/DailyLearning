@@ -294,6 +294,43 @@ class RepositoryTest(unittest.TestCase):
             self.assertGreaterEqual(len(dashboard["inbox_highlights"]), 1)
             self.assertIn("percent", dashboard["completion"])
 
+    def test_study_today_returns_focused_learning_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+            source_id = repo.upsert_source_items([item("Agent 工具调用实践")])[0]
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=source_id,
+                    node_slug="tool-calling",
+                    node_title="Tool Calling 与函数调用",
+                    track_slug="agent-architecture",
+                    track_title="Agent 架构",
+                    action_type="try",
+                    headline="把这条信息归到「Tool Calling 与函数调用」",
+                    why_relevant="适合做工具调用练习。",
+                    next_action="先看原帖，再写一个工具 schema。",
+                    difficulty=2,
+                    estimated_minutes=25,
+                    confidence=0.8,
+                    status="ready",
+                    generated_by="rules",
+                )
+            )
+            task = repo.list_tasks(status="not_started")[0]
+            repo.update_task_status(task["id"], "active")
+
+            today = repo.study_today()
+
+            self.assertIn("focus_node", today)
+            self.assertIn("lesson", today)
+            self.assertIn("task_counts", today)
+            self.assertLessEqual(len(today["resources"]), 2)
+            self.assertLessEqual(len(today["inbox"]), 3)
+            self.assertTrue(today["lesson"]["headline"])
+            self.assertLessEqual(len(today["lesson"]["terms"]), 5)
+
     def test_task_status_updates_node_progress(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = RadarRepository(Path(tmp) / "radar.sqlite")

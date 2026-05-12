@@ -83,6 +83,11 @@ async def dashboard() -> dict:
     return repo().dashboard()
 
 
+@app.get("/api/study/today")
+async def study_today() -> dict:
+    return repo().study_today()
+
+
 @app.post("/api/collect")
 async def collect(source: Literal["all", "linux_do", "frontier"] = "all") -> dict:
     async with app.state.collect_lock:

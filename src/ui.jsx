@@ -87,15 +87,6 @@ export function OpenLink({ href, children = '打开' }) {
   );
 }
 
-export function ProgressBar({ value }) {
-  const percent = Math.max(0, Math.min(100, Math.round(Number(value || 0) * 100)));
-  return (
-    <div className="meter" aria-label={`完成度 ${percent}%`}>
-      <span style={{ width: `${percent}%` }} />
-    </div>
-  );
-}
-
 export function ActionButton({ kind = 'secondary', onClick, disabled, children }) {
   return (
     <button className={kind === 'primary' ? 'primary-button' : kind === 'small' ? 'primary-small' : 'secondary-button'} onClick={onClick} disabled={disabled}>

@@ -1,10 +1,8 @@
 import React from 'react';
 import {
   Archive,
-  BarChart3,
   BookOpen,
   FileText,
-  Flag,
   Inbox,
   Layers3,
   LayoutDashboard,
@@ -17,10 +15,8 @@ import { requestJson } from './api';
 import { VIEW_COPY } from './constants';
 import {
   DashboardPage,
-  GoalPage,
   InboxPage,
   LessonsPage,
-  ProgressPage,
   ResourcesPage,
   TasksPage,
   TracksPage
@@ -28,25 +24,21 @@ import {
 import { ErrorState } from './ui.jsx';
 
 const NAV = [
-  ['dashboard', LayoutDashboard, '总览'],
-  ['goal', Flag, 'Goal'],
+  ['dashboard', LayoutDashboard, '每日学习台'],
   ['tracks', BookOpen, '学习路线'],
   ['lessons', FileText, '学堂'],
   ['resources', Archive, '资源库'],
-  ['inbox', Inbox, '情报收件箱'],
-  ['tasks', Target, '实战任务'],
-  ['progress', BarChart3, '进度']
+  ['inbox', Inbox, '情报'],
+  ['tasks', Target, '任务']
 ];
 
 const VIEW_TO_PATH = {
   dashboard: '/',
-  goal: '/goal',
   tracks: '/tracks',
   lessons: '/lessons',
   resources: '/resources',
   inbox: '/inbox',
-  tasks: '/tasks',
-  progress: '/progress'
+  tasks: '/tasks'
 };
 
 const PATH_TO_VIEW = Object.fromEntries(Object.entries(VIEW_TO_PATH).map(([view, path]) => [path, view]));
@@ -68,6 +60,7 @@ export default function App() {
   const [view, setView] = React.useState(() => viewFromPath(window.location.pathname));
   const [config, setConfig] = React.useState(null);
   const [dashboard, setDashboard] = React.useState(null);
+  const [studyToday, setStudyToday] = React.useState(null);
   const [tracks, setTracks] = React.useState([]);
   const [selectedTrackSlug, setSelectedTrackSlug] = React.useState(null);
   const [selectedTrack, setSelectedTrack] = React.useState(null);
@@ -78,7 +71,6 @@ export default function App() {
   const [resources, setResources] = React.useState([]);
   const [tasks, setTasks] = React.useState([]);
   const [inbox, setInbox] = React.useState([]);
-  const [progress, setProgress] = React.useState([]);
   const [pageQueries, setPageQueries] = React.useState({});
   const currentQuery = pageQueries[view] || '';
   const debouncedQuery = useDebouncedValue(currentQuery);
@@ -122,6 +114,11 @@ export default function App() {
   const loadDashboard = React.useCallback(async () => {
     const data = await requestJson('/api/dashboard');
     setDashboard(data);
+  }, []);
+
+  const loadStudyToday = React.useCallback(async () => {
+    const data = await requestJson('/api/study/today');
+    setStudyToday(data);
   }, []);
 
   const loadTrackList = React.useCallback(async () => {
@@ -196,18 +193,13 @@ export default function App() {
     setTasks(data.tasks);
   }, [taskFilters]);
 
-  const loadProgress = React.useCallback(async () => {
-    const data = await requestJson('/api/progress');
-    setProgress(data.items);
-  }, []);
-
   const refreshCommon = React.useCallback(async () => {
     await Promise.all([
       loadDashboard().catch(() => {}),
+      loadStudyToday().catch(() => {}),
       loadTrackList().catch(() => {}),
-      loadProgress().catch(() => {})
     ]);
-  }, [loadDashboard, loadTrackList, loadProgress]);
+  }, [loadDashboard, loadStudyToday, loadTrackList]);
 
   React.useEffect(() => {
     requestJson('/api/config').then(setConfig).catch(() => setConfig(null));
@@ -238,7 +230,9 @@ export default function App() {
   React.useEffect(() => {
     setPageError('');
     if (view === 'dashboard') {
-      runWithLoading(loadDashboard);
+      runWithLoading(async () => {
+        await Promise.all([loadDashboard(), loadStudyToday()]);
+      });
     }
     if (view === 'tracks') {
       runWithLoading(loadTrackList);
@@ -255,10 +249,7 @@ export default function App() {
     if (view === 'tasks') {
       runWithLoading(loadTasks);
     }
-    if (view === 'progress') {
-      runWithLoading(loadProgress);
-    }
-  }, [view, debouncedQuery, resourceFilters, inboxFilters, taskFilters, selectedLessonTrackSlug, loadDashboard, loadTrackList, loadLessonList, loadResources, loadInbox, loadTasks, loadProgress]);
+  }, [view, debouncedQuery, resourceFilters, inboxFilters, taskFilters, selectedLessonTrackSlug, loadDashboard, loadStudyToday, loadTrackList, loadLessonList, loadResources, loadInbox, loadTasks]);
 
   async function runWithLoading(loader, errorSetter = setPageError) {
     setLoading(true);
@@ -325,7 +316,7 @@ export default function App() {
     try {
       const result = await requestJson('/api/collect?source=linux_do', { method: 'POST' });
       showMessage(`已收录 ${result.saved_count} 条，归类 ${result.classified_count || 0} 条`);
-      await Promise.all([loadInbox(), loadDashboard()]);
+      await Promise.all([loadInbox(), loadDashboard(), loadStudyToday()]);
     } catch (error) {
       showMessage(error.message);
     } finally {
@@ -339,7 +330,7 @@ export default function App() {
     try {
       const result = await requestJson('/api/source-items/classify?limit=100&source=linux.do', { method: 'POST' });
       showMessage(`已归类 ${result.classified_count} 条，LLM ${result.llm_configured ? '可用' : '未配置'}`);
-      await Promise.all([loadInbox(), loadDashboard()]);
+      await Promise.all([loadInbox(), loadDashboard(), loadStudyToday()]);
     } catch (error) {
       showMessage(error.message);
     } finally {
@@ -350,7 +341,7 @@ export default function App() {
   async function classifyOne(id) {
     const updated = await requestJson(`/api/source-items/${id}/classify`, { method: 'POST' });
     setInbox((current) => current.map((entry) => (entry.id === id ? updated : entry)));
-    await loadDashboard().catch(() => {});
+    await Promise.all([loadDashboard().catch(() => {}), loadStudyToday().catch(() => {})]);
     showMessage('已重新归类这条情报');
   }
 
@@ -364,24 +355,8 @@ export default function App() {
         .map((entry) => (entry.id === id ? { ...entry, user_signal: { ...entry.user_signal, ...patch } } : entry))
         .filter((entry) => !entry.user_signal?.ignored)
     );
-    await loadDashboard().catch(() => {});
+    await Promise.all([loadDashboard().catch(() => {}), loadStudyToday().catch(() => {})]);
     showMessage(patch.ignored ? '已忽略这条情报' : '状态已更新');
-  }
-
-  async function updateProgress(nodeSlug, patch) {
-    await requestJson(`/api/progress/${nodeSlug}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch)
-    });
-    await Promise.all([
-      loadDashboard(),
-      loadTrackList(),
-      loadProgress(),
-      loadTasks(),
-      selectedLessonSlug ? loadLessonDetail(selectedLessonSlug) : Promise.resolve(),
-      selectedTrackSlug ? loadTrackDetail(selectedTrackSlug) : Promise.resolve()
-    ]);
-    showMessage('学习进度已更新');
   }
 
   async function updateTask(taskId, status) {
@@ -390,7 +365,7 @@ export default function App() {
       body: JSON.stringify({ status })
     });
     setTasks((current) => current.map((task) => (task.id === taskId ? updated : task)));
-    await Promise.all([loadDashboard(), loadProgress(), loadTasks()]);
+    await Promise.all([loadDashboard(), loadStudyToday(), loadTasks()]);
     showMessage(status === 'done' ? '任务已完成' : '任务状态已更新');
   }
 
@@ -401,7 +376,7 @@ export default function App() {
       for (const id of ids) {
         await requestJson(`/api/source-items/${id}/classify`, { method: 'POST' });
       }
-      await Promise.all([loadInbox(), loadDashboard()]);
+      await Promise.all([loadInbox(), loadDashboard(), loadStudyToday()]);
       showMessage(ids.length ? `已批量归类 ${ids.length} 条` : '当前没有待归类情报');
     } catch (error) {
       showMessage(error.message);
@@ -418,7 +393,7 @@ export default function App() {
         body: JSON.stringify({ ignored: true })
       });
     }
-    await Promise.all([loadInbox(), loadDashboard()]);
+    await Promise.all([loadInbox(), loadDashboard(), loadStudyToday()]);
     showMessage(ids.length ? `已忽略 ${ids.length} 条已读情报` : '没有可忽略的已读情报');
   }
 
@@ -432,8 +407,8 @@ export default function App() {
         <div className="brand">
           <Layers3 size={24} />
           <div>
-            <strong>Frontier OS</strong>
-            <span>LOCAL NODE · {config?.daily_time || '09:00'} · {config?.timezone || 'Asia/Shanghai'}</span>
+            <strong>Daily Learning</strong>
+            <span>{config?.daily_time || '09:00'} · {config?.timezone || 'Asia/Shanghai'}</span>
           </div>
         </div>
         <nav className="main-nav">
@@ -448,7 +423,7 @@ export default function App() {
           <span><strong>{stats.tracks || tracks.length}</strong>路线</span>
           <span><strong>{stats.lessons || lessons.length}</strong>讲义</span>
           <span><strong>{stats.resources || resources.length}</strong>资源</span>
-          <span><strong>{stats.action_cards || inbox.length}</strong>情报卡</span>
+          <span><strong>{stats.action_cards || inbox.length}</strong>情报</span>
         </div>
       </aside>
 
@@ -491,9 +466,9 @@ export default function App() {
               </button>
             </>
           ) : (
-            <button className="secondary-button" onClick={() => runWithLoading(loadDashboard)} disabled={loading}>
+            <button className="secondary-button" onClick={() => runWithLoading(async () => Promise.all([loadDashboard(), loadStudyToday()]))} disabled={loading}>
               <RefreshCw size={18} />
-              同步总览
+              同步
             </button>
           )}
         </header>
@@ -502,16 +477,13 @@ export default function App() {
         {pageError && view !== 'lessons' && <ErrorState message={pageError} onRetry={() => runWithLoading(loadDashboard)} />}
 
         {!pageError && view === 'dashboard' && (
-          <DashboardPage dashboard={dashboard} onNavigate={navigateView} onOpenLesson={openLesson} onProgress={updateProgress} onCollect={collect} onClassify={classifyPending} loading={loading} />
-        )}
-        {!pageError && view === 'goal' && (
-          <GoalPage onNavigate={navigateView} />
+          <DashboardPage studyToday={studyToday} dashboard={dashboard} onNavigate={navigateView} onOpenLesson={openLesson} onTaskStatus={updateTask} onCollect={collect} onClassify={classifyPending} loading={loading} />
         )}
         {!pageError && view === 'tracks' && (
-          <TracksPage tracks={tracks} selectedTrack={selectedTrack} onOpenTrack={openTrack} onProgress={updateProgress} onOpenLesson={openLesson} />
+          <TracksPage tracks={tracks} selectedTrack={selectedTrack} onOpenTrack={openTrack} onOpenLesson={openLesson} />
         )}
         {view === 'lessons' && (
-          <LessonsPage tracks={tracks} lessons={lessons} selectedLesson={selectedLesson} selectedLessonTrackSlug={selectedLessonTrackSlug} onSelectTrack={selectLessonTrack} onOpenLesson={openLesson} onProgress={updateProgress} onRetry={retryLessons} errorMessage={lessonError} />
+          <LessonsPage tracks={tracks} lessons={lessons} selectedLesson={selectedLesson} selectedLessonTrackSlug={selectedLessonTrackSlug} onSelectTrack={selectLessonTrack} onOpenLesson={openLesson} onRetry={retryLessons} errorMessage={lessonError} />
         )}
         {!pageError && view === 'resources' && (
           <ResourcesPage resources={resources} tracks={tracks} lessons={lessons} filters={resourceFilters} onFiltersChange={setResourceFilters} />
@@ -520,10 +492,7 @@ export default function App() {
           <InboxPage inbox={inbox} filters={inboxFilters} onFiltersChange={setInboxFilters} onSignal={signal} onClassify={classifyOne} onBatchClassify={classifyVisibleInbox} onIgnoreRead={ignoreReadInbox} />
         )}
         {!pageError && view === 'tasks' && (
-          <TasksPage tasks={tasks} tracks={tracks} filters={taskFilters} onFiltersChange={setTaskFilters} onProgress={updateProgress} onTaskStatus={updateTask} />
-        )}
-        {!pageError && view === 'progress' && (
-          <ProgressPage progress={progress} onProgress={updateProgress} onOpenLesson={openLesson} />
+          <TasksPage tasks={tasks} tracks={tracks} filters={taskFilters} onFiltersChange={setTaskFilters} onTaskStatus={updateTask} />
         )}
       </section>
     </main>

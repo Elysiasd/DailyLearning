@@ -37,24 +37,20 @@ export const STATUS_LABELS = {
 
 export const LESSON_SECTIONS = [
   ['overview', '导学'],
-  ['plain', '白话解释'],
-  ['terms', '核心术语'],
-  ['model', '理解模型'],
+  ['plain', '短讲义'],
+  ['terms', '必须掌握'],
   ['example', '最小例子'],
-  ['pitfalls', '常见误区'],
-  ['steps', '学习顺序'],
-  ['practice', '动手练习']
+  ['practice', '今天要做'],
+  ['resources', '资源']
 ];
 
 export const VIEW_COPY = {
-  dashboard: ['总览', '系统态势 / 学习焦点 / 下一步动作'],
-  goal: ['Goal', '本地学习中枢的产品边界'],
-  tracks: ['学习路线', '从基础、算法到 Agent 工程的推进路径'],
-  lessons: ['学堂', '可长时间阅读的知识讲义与行动入口'],
+  dashboard: ['每日学习台', '今天只推进一个知识点、一个任务和少量资源'],
+  tracks: ['学习路线', '知道下一步该学什么，而不是看百分比'],
+  lessons: ['学堂', '短讲义优先，深读内容按需展开'],
   resources: ['资源库', '课程 / 仓库 / 论文 / 社区线索的统一索引'],
-  inbox: ['情报收件箱', '把外部动态归入学习节点'],
-  tasks: ['实战任务', '把知识点推进到可交付练习'],
-  progress: ['进度面板', '掌握度、瓶颈和下一批节点']
+  inbox: ['情报', '只留下能服务当前学习节点的信息'],
+  tasks: ['任务', '用可交付练习验证理解']
 };
 
 export function formatDate(value) {
