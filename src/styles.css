@@ -480,6 +480,10 @@ input:focus-visible {
   background: var(--surface-3);
 }
 
+.play-radar-card {
+  border-color: #d3e5df;
+}
+
 .brief-list {
   display: grid;
   gap: 9px;
@@ -865,6 +869,28 @@ input:focus-visible {
 .mini-list.quiet button,
 .mini-list.quiet a {
   background: #fff;
+}
+
+.play-radar-list a {
+  align-items: start;
+  min-height: 58px;
+}
+
+.play-radar-list span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.play-radar-list strong {
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.play-radar-list small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .lesson-workspace {

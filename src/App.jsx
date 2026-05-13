@@ -83,6 +83,7 @@ export default function App() {
   });
   const [inboxFilters, setInboxFilters] = React.useState({
     quality: '默认',
+    topic: '全部',
     favoriteOnly: false,
     unreadOnly: false,
     pendingOnly: false,
@@ -177,6 +178,7 @@ export default function App() {
     const params = new URLSearchParams({ limit: '80' });
     if (debouncedQuery.trim()) params.set('q', debouncedQuery.trim());
     if (inboxFilters.quality !== '默认') params.set('quality', inboxFilters.quality);
+    if (inboxFilters.topic !== '全部') params.set('topic', inboxFilters.topic);
     if (inboxFilters.favoriteOnly) params.set('favorite', 'true');
     if (inboxFilters.unreadOnly) params.set('read', 'false');
     if (inboxFilters.pendingOnly) params.set('only_pending', 'true');
@@ -314,7 +316,7 @@ export default function App() {
     setLoading(true);
     setMessage('');
     try {
-      const result = await requestJson('/api/collect?source=linux_do', { method: 'POST' });
+      const result = await requestJson('/api/collect?source=all', { method: 'POST' });
       showMessage(`已收录 ${result.saved_count} 条，归类 ${result.classified_count || 0} 条`);
       await Promise.all([loadInbox(), loadDashboard(), loadStudyToday()]);
     } catch (error) {
@@ -328,7 +330,7 @@ export default function App() {
     setLoading(true);
     setMessage('');
     try {
-      const result = await requestJson('/api/source-items/classify?limit=100&source=linux.do', { method: 'POST' });
+      const result = await requestJson('/api/source-items/classify?limit=100', { method: 'POST' });
       showMessage(`已归类 ${result.classified_count} 条，LLM ${result.llm_configured ? '可用' : '未配置'}`);
       await Promise.all([loadInbox(), loadDashboard(), loadStudyToday()]);
     } catch (error) {

@@ -10,18 +10,39 @@ from .llm import LLMClient
 
 NODE_KEYWORDS: dict[str, list[str]] = {
     "transformer-attention": ["transformer", "attention", "self-attention", "q/k/v", "位置编码"],
-    "tokenization-context": ["token", "上下文", "prompt", "提示词", "context", "压缩"],
+    "tokenization-context": [
+        "token",
+        "上下文",
+        "prompt",
+        "提示词",
+        "context",
+        "压缩",
+        "prompt caching",
+        "context caching",
+        "token-efficient",
+        "cost optimization",
+        "batch api",
+        "flex processing",
+    ],
     "instruction-tuning": ["sft", "rlhf", "dpo", "指令微调", "对齐", "alignment"],
     "deep-learning-basics": ["训练", "反向传播", "优化器", "loss", "神经网络", "深度学习"],
     "classic-algorithms": ["算法", "数据结构", "leetcode", "动态规划", "图", "搜索"],
     "embeddings-vector-search": ["embedding", "向量", "检索", "召回", "rerank", "vector"],
     "rag-evaluation": ["rag", "评测", "eval", "幻觉", "答案质量", "benchmark"],
     "lora-finetuning": ["lora", "qlora", "微调", "fine-tune", "finetune"],
-    "tool-calling": ["tool calling", "function calling", "工具调用", "api", "sdk"],
+    "tool-calling": ["tool calling", "function calling", "structured outputs", "json schema", "工具调用", "api", "sdk"],
     "react-planning": ["react", "规划", "plan", "agent", "智能体", "multi-agent", "多智能体"],
     "mcp-protocol": ["mcp", "model context protocol", "server", "资源", "工具"],
-    "coding-agent-workflow": ["codex", "claude code", "cursor", "coding agent", "cline", "代码助手"],
-    "prompt-context-engineering": ["prompt", "提示词", "上下文工程", "system prompt"],
+    "coding-agent-workflow": ["codex", "claude code", "cursor", "coding agent", "cline", "代码助手", "code agent workflow"],
+    "prompt-context-engineering": [
+        "prompt",
+        "提示词",
+        "上下文工程",
+        "system prompt",
+        "context engineering",
+        "context pruning",
+        "context compression",
+    ],
     "api-integration": ["base_url", "api key", "apikey", "openai", "兼容", "接口", "报错"],
     "local-ai-web-app": ["fastapi", "sqlite", "react", "vite", "本地", "web 应用", "部署"],
 }
@@ -33,6 +54,13 @@ TOPIC_NODE_HINTS: dict[str, list[str]] = {
     "评测": ["rag-evaluation", "instruction-tuning"],
     "开发工具": ["api-integration", "coding-agent-workflow", "local-ai-web-app"],
     "开发技巧": ["coding-agent-workflow", "prompt-context-engineering", "api-integration"],
+    "AI玩法": ["coding-agent-workflow", "react-planning", "prompt-context-engineering"],
+    "Token效率": ["tokenization-context", "prompt-context-engineering", "api-integration"],
+    "上下文工程": ["tokenization-context", "prompt-context-engineering", "coding-agent-workflow"],
+    "Tool Use": ["tool-calling", "api-integration"],
+    "Agent工作流": ["react-planning", "coding-agent-workflow", "tool-calling"],
+    "MCP": ["mcp-protocol", "tool-calling"],
+    "RAG实践": ["embeddings-vector-search", "rag-evaluation"],
     "大模型算法": ["transformer-attention", "instruction-tuning"],
     "推理优化": ["react-planning", "api-integration"],
     "多模态": ["instruction-tuning", "transformer-attention"],
@@ -61,6 +89,26 @@ def _haystack(item: SourceItem) -> str:
 
 def classify_information_quality(item: SourceItem, node: dict[str, Any] | None, confidence: float) -> tuple[str, str, str]:
     text = _haystack(item)
+    if item.source_kind == "playbook":
+        token_terms = [
+            "token",
+            "cost",
+            "pricing",
+            "cache",
+            "caching",
+            "batch",
+            "flex",
+            "latency",
+            "成本",
+            "缓存",
+        ]
+        agent_terms = ["agent", "mcp", "tool calling", "coding agent", "claude code", "codex", "智能体"]
+        if any(term in text for term in token_terms):
+            return "高价值学习线索", "转任务", "它直接关系到 token 预算、缓存或调用成本，适合转成一个优化实验。"
+        if any(term in text for term in agent_terms):
+            return "高价值学习线索", "转任务", "它可能代表新的 AI 工作流或 Agent 用法，适合快速试一次。"
+        return "待判断", "重新归类", "它来自玩法雷达，但学习价值还需要快速确认。"
+
     if item.source_kind != "community":
         return "高价值学习线索", "阅读", "来源是论文、代码或模型类信息，优先进入学习流程。"
 
@@ -122,6 +170,15 @@ def choose_node_by_rules(item: SourceItem, nodes: list[dict[str, Any]]) -> tuple
         if "开发调优" in (item.raw_category or ""):
             for slug in ("api-integration", "coding-agent-workflow"):
                 scores[slug] = scores.get(slug, 0.0) + 1.2
+    elif item.source_kind == "playbook":
+        for slug in ("tokenization-context", "prompt-context-engineering", "coding-agent-workflow", "tool-calling"):
+            if slug in scores:
+                scores[slug] += 0.8
+        if any(topic in item.topics for topic in ("Token效率", "上下文工程")):
+            scores["tokenization-context"] = scores.get("tokenization-context", 0.0) + 1.4
+            scores["prompt-context-engineering"] = scores.get("prompt-context-engineering", 0.0) + 1.0
+        if any(topic in item.topics for topic in ("AI玩法", "Agent工作流", "MCP")):
+            scores["coding-agent-workflow"] = scores.get("coding-agent-workflow", 0.0) + 1.1
 
     if "agent" in title or "智能体" in title:
         scores["react-planning"] = scores.get("react-planning", 0.0) + 1.6
@@ -159,14 +216,20 @@ def build_rule_action(source_item_id: int, item: SourceItem, node: dict[str, Any
         else:
             next_action = f"先看原文 10 分钟，记录它对「{node['title']}」的一个可实践启发。"
         difficulty = max(1, min(5, int(node.get("difficulty", 2))))
-        estimated = 30 if item.source_kind == "community" else 60
+        estimated = 20 if item.source_kind == "playbook" else (30 if item.source_kind == "community" else 60)
+        action_type = "try" if item.source_kind in {"community", "playbook"} else "study"
+        if item.source_kind == "playbook" and recommended_action == "转任务":
+            if "Token效率" in item.topics:
+                next_action = f"用 20 分钟打开原文，提取一个能立刻节省 token 或降低延迟的做法，挂到「{node['title']}」。"
+            else:
+                next_action = f"用 20 分钟试一个最小工作流，把可复用步骤记录到「{node['title']}」。"
         return LearningActionCard(
             source_item_id=source_item_id,
             node_slug=node["slug"],
             node_title=node["title"],
             track_slug=node.get("track_slug"),
             track_title=node.get("track_title"),
-            action_type="try" if item.source_kind == "community" else "study",
+            action_type=action_type,
             headline=headline,
             why_relevant=why,
             next_action=next_action,
@@ -271,13 +334,15 @@ async def build_action_card(
     repository: RadarRepository,
     source_item_id: int,
     item: SourceItem,
+    *,
+    use_llm: bool = True,
 ) -> LearningActionCard:
     nodes = repository.list_nodes_for_mapping()
     node, confidence = choose_node_by_rules(item, nodes)
     fallback = build_rule_action(source_item_id, item, node, confidence)
 
     llm = LLMClient(settings)
-    if not llm.configured or not node:
+    if not use_llm or not llm.configured or not node:
         return fallback
 
     try:
@@ -295,11 +360,13 @@ async def classify_pending_source_items(
     *,
     limit: int = 50,
     source: str | None = None,
+    source_kind: str | None = None,
+    use_llm: bool = True,
 ) -> dict[str, Any]:
-    pending = repository.list_unclassified_source_items(limit=limit, source=source)
+    pending = repository.list_unclassified_source_items(limit=limit, source=source, source_kind=source_kind)
     generated = 0
     for source_item_id, item in pending:
-        card = await build_action_card(settings, repository, source_item_id, item)
+        card = await build_action_card(settings, repository, source_item_id, item, use_llm=use_llm)
         repository.upsert_learning_action_card(card)
         generated += 1
     return {

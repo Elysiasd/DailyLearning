@@ -14,7 +14,7 @@ from .services.digest import generate_pending_digests
 from .services.lesson_generator import generate_lessons
 from .services.learning_mapper import classify_pending_source_items, classify_source_item
 from .services.learning_seed import load_learning_seed
-from .services.radar import collect_all, collect_frontier, collect_linux_do
+from .services.radar import collect_all, collect_frontier, collect_linux_do, collect_playbook
 from .services.scheduler import daily_scheduler
 
 
@@ -89,12 +89,14 @@ async def study_today() -> dict:
 
 
 @app.post("/api/collect")
-async def collect(source: Literal["all", "linux_do", "frontier"] = "all") -> dict:
+async def collect(source: Literal["all", "linux_do", "frontier", "playbook"] = "all") -> dict:
     async with app.state.collect_lock:
         if source == "linux_do":
             result = await collect_linux_do(app.state.settings, repo())
         elif source == "frontier":
             result = await collect_frontier(app.state.settings, repo())
+        elif source == "playbook":
+            result = await collect_playbook(app.state.settings, repo())
         else:
             result = await collect_all(app.state.settings, repo())
     return result
@@ -254,6 +256,7 @@ async def inbox(
     limit: int = Query(default=50, ge=1, le=100),
     q: str | None = None,
     node_slug: str | None = None,
+    topic: str | None = None,
     quality: str | None = None,
     favorite: bool | None = None,
     read: bool | None = None,
@@ -265,6 +268,7 @@ async def inbox(
             limit=limit,
             query=q,
             node_slug=node_slug,
+            topic=topic,
             quality=quality,
             favorite=favorite,
             read=read,

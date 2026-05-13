@@ -1582,6 +1582,71 @@
       "estimated_minutes": 300
     },
     {
+      "external_id": "resource:openai-cost-optimization",
+      "node_slug": "tokenization-context",
+      "title": "OpenAI Cost Optimization",
+      "url": "https://platform.openai.com/docs/guides/cost-optimization",
+      "source": "OpenAI",
+      "resource_type": "效率技巧",
+      "language": "en",
+      "difficulty": 2,
+      "summary": "官方成本优化指南，适合把模型选择、缓存、Batch 和上下文裁剪变成日常 token 预算习惯。",
+      "topics": [
+        "Token效率",
+        "开发技巧"
+      ],
+      "estimated_minutes": 45
+    },
+    {
+      "external_id": "resource:openai-prompt-caching",
+      "node_slug": "prompt-context-engineering",
+      "title": "OpenAI Prompt Caching",
+      "url": "https://platform.openai.com/docs/guides/prompt-caching",
+      "source": "OpenAI",
+      "resource_type": "效率技巧",
+      "language": "en",
+      "difficulty": 3,
+      "summary": "学习如何组织稳定前缀和长上下文，让重复任务更省 token、延迟更低。",
+      "topics": [
+        "Token效率",
+        "上下文工程"
+      ],
+      "estimated_minutes": 40
+    },
+    {
+      "external_id": "resource:anthropic-prompt-caching",
+      "node_slug": "tokenization-context",
+      "title": "Anthropic Prompt Caching",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+      "source": "Anthropic",
+      "resource_type": "效率技巧",
+      "language": "en",
+      "difficulty": 3,
+      "summary": "Anthropic 的缓存机制说明，适合对比不同供应商长上下文复用策略。",
+      "topics": [
+        "Token效率",
+        "上下文工程"
+      ],
+      "estimated_minutes": 40
+    },
+    {
+      "external_id": "resource:ai-playbook-hn-api",
+      "node_slug": "coding-agent-workflow",
+      "title": "Hacker News API for AI Workflow Signals",
+      "url": "https://github.com/HackerNews/API",
+      "source": "Hacker News",
+      "resource_type": "玩法指南",
+      "language": "en",
+      "difficulty": 2,
+      "summary": "用公开 API 观察开发者社区正在讨论的 Agent、MCP、Coding Agent 和效率工具。",
+      "topics": [
+        "AI玩法",
+        "Agent工作流",
+        "开发技巧"
+      ],
+      "estimated_minutes": 30
+    },
+    {
       "external_id": "resource:made-with-ml",
       "node_slug": "local-ai-web-app",
       "title": "Made With ML",

@@ -56,6 +56,47 @@ class LearningMapperTest(unittest.TestCase):
             self.assertEqual(card.track_slug, "agent-workflow")
             self.assertEqual(card.status, "ready")
 
+    def test_rule_mapper_places_token_efficiency_playbook_into_context_node(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = RadarRepository(Path(tmp) / "radar.sqlite")
+            repo.initialize()
+            repo.seed_learning_content(load_learning_seed())
+            settings = Settings(
+                database_path=Path(tmp) / "radar.sqlite",
+                timezone="Asia/Shanghai",
+                daily_time="09:00",
+                collect_on_startup=False,
+                linux_do_feed_urls=[],
+                linux_do_user_agent="test",
+                llm_base_url=None,
+                llm_api_key=None,
+                llm_model=None,
+                cors_origins=[],
+            )
+            item = SourceItem(
+                external_id="playbook:test",
+                source="OpenAI",
+                source_kind="playbook",
+                title="Prompt Caching and Batch API cost optimization",
+                authors=["OpenAI"],
+                abstract="Use prompt caching and context engineering to reduce token cost and latency.",
+                url="https://platform.openai.com/docs/guides/prompt-caching",
+                published_at=None,
+                fetched_at="2026-05-05T00:10:00+00:00",
+                topics=["Token效率", "上下文工程"],
+                raw_category="效率技巧",
+                relevance_score=8.0,
+                source_weight=66.0,
+                metadata={},
+            )
+
+            card = asyncio.run(build_action_card(settings, repo, 1, item))
+
+            self.assertEqual(card.node_slug, "tokenization-context")
+            self.assertEqual(card.action_type, "try")
+            self.assertEqual(card.recommended_action, "转任务")
+            self.assertIn("token", card.next_action.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

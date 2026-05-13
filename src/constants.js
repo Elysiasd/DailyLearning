@@ -1,4 +1,4 @@
-export const RESOURCE_TYPES = ['全部', 'course', 'book', 'repo', 'article', 'paper-feed'];
+export const RESOURCE_TYPES = ['全部', 'course', 'book', 'repo', 'article', 'paper-feed', '玩法指南', '效率技巧'];
 
 export const DIFFICULTY_FILTERS = [
   ['全部', '全部难度'],
@@ -15,6 +15,8 @@ export const TIME_FILTERS = [
 ];
 
 export const INBOX_QUALITY_FILTERS = ['默认', '高价值学习线索', '工具动态', '待判断', '闲聊噪声'];
+
+export const INBOX_TOPIC_FILTERS = ['全部', 'AI玩法', 'Token效率', 'Agent工作流', 'MCP', '开发技巧'];
 
 export const TASK_STATUS_FILTERS = [
   ['全部', '全部'],

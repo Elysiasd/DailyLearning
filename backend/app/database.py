@@ -1156,6 +1156,7 @@ class RadarRepository:
         *,
         limit: int = 50,
         source: str | None = None,
+        source_kind: str | None = None,
     ) -> list[tuple[int, SourceItem]]:
         where = [
             """(
@@ -1173,6 +1174,9 @@ class RadarRepository:
         if source:
             where.append("si.source = ?")
             params.append(source)
+        if source_kind:
+            where.append("si.source_kind = ?")
+            params.append(source_kind)
         params.append(limit)
         with closing(self.connect()) as conn:
             rows = conn.execute(
@@ -1211,6 +1215,7 @@ class RadarRepository:
         limit: int = 50,
         query: str | None = None,
         node_slug: str | None = None,
+        topic: str | None = None,
         quality: str | None = None,
         favorite: bool | None = None,
         read: bool | None = None,
@@ -1226,6 +1231,9 @@ class RadarRepository:
         if node_slug:
             where.append("lac.node_slug = ?")
             params.append(node_slug)
+        if topic:
+            where.append("si.topics_json LIKE ?")
+            params.append(f"%{topic}%")
         if quality:
             where.append("COALESCE(lac.quality_label, '待判断') = ?")
             params.append(quality)
@@ -1285,6 +1293,7 @@ class RadarRepository:
                         WHEN 'paper' THEN 30
                         WHEN 'model' THEN 25
                         WHEN 'code' THEN 22
+                        WHEN 'playbook' THEN 24
                         WHEN 'community' THEN 12
                         ELSE 8
                     END
@@ -1573,6 +1582,67 @@ class RadarRepository:
             "source_mix": stats.get("by_source", []),
         }
 
+    def list_play_radar(self, *, limit: int = 3) -> list[dict[str, Any]]:
+        with closing(self.connect()) as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    si.id,
+                    si.external_id,
+                    si.source,
+                    si.source_kind,
+                    si.title,
+                    si.abstract,
+                    si.url,
+                    si.published_at,
+                    si.raw_category,
+                    si.topics_json,
+                    si.relevance_score,
+                    si.source_weight,
+                    lac.node_slug,
+                    lac.action_type,
+                    lac.headline,
+                    lac.why_relevant,
+                    lac.next_action,
+                    lac.difficulty,
+                    lac.estimated_minutes,
+                    lac.confidence,
+                    lac.status,
+                    lac.generated_by,
+                    lac.quality_label,
+                    lac.recommended_action,
+                    ln.title AS node_title,
+                    lt.slug AS track_slug,
+                    lt.title AS track_title,
+                    COALESCE(us.favorite, 0) AS favorite,
+                    COALESCE(us.read, 0) AS read,
+                    COALESCE(us.ignored, 0) AS ignored
+                FROM source_items si
+                LEFT JOIN learning_action_cards lac ON lac.source_item_id = si.id
+                LEFT JOIN learning_nodes ln ON ln.slug = lac.node_slug
+                LEFT JOIN learning_tracks lt ON lt.slug = ln.track_slug
+                LEFT JOIN user_signals us ON us.source_item_id = si.id
+                WHERE si.source_kind = 'playbook'
+                  AND COALESCE(us.ignored, 0) = 0
+                  AND COALESCE(lac.quality_label, '待判断') IN ('高价值学习线索', '待判断')
+                ORDER BY
+                    CASE
+                        WHEN si.topics_json LIKE '%Token效率%' THEN 18
+                        WHEN si.topics_json LIKE '%AI玩法%' THEN 14
+                        WHEN si.topics_json LIKE '%Agent工作流%' THEN 12
+                        ELSE 4
+                    END
+                    + si.relevance_score * 7
+                    + COALESCE(lac.confidence, 0) * 10
+                    + COALESCE(us.favorite, 0) * 8 DESC,
+                    si.published_at DESC,
+                    si.id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [self._row_to_inbox_item(row) for row in rows]
+
     def study_today(self) -> dict[str, Any]:
         stats = self.stats()
         tasks = self.list_tasks(limit=20)
@@ -1599,6 +1669,7 @@ class RadarRepository:
                 if len(resources) >= 2:
                     break
         inbox = self.list_inbox(limit=3, include_noise=False)
+        play_radar = self.list_play_radar(limit=3)
         task_status = stats.get("task_status", {})
 
         return {
@@ -1608,6 +1679,7 @@ class RadarRepository:
             "task": next_task,
             "resources": resources[:2],
             "inbox": inbox[:3],
+            "play_radar": play_radar[:3],
             "task_counts": {
                 "active": int(task_status.get("active") or 0),
                 "not_started": int(task_status.get("not_started") or 0),

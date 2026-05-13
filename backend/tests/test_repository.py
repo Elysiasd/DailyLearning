@@ -300,6 +300,16 @@ class RepositoryTest(unittest.TestCase):
             repo.initialize()
             repo.seed_learning_content(load_learning_seed())
             source_id = repo.upsert_source_items([item("Agent 工具调用实践")])[0]
+            playbook = item("Prompt Caching 和 Coding Agent token 成本优化")
+            playbook.external_id = "playbook:official:prompt-caching"
+            playbook.source = "OpenAI"
+            playbook.source_kind = "playbook"
+            playbook.abstract = "Use prompt caching, context engineering and Batch API to reduce token cost."
+            playbook.url = "https://platform.openai.com/docs/guides/prompt-caching"
+            playbook.topics = ["Token效率", "上下文工程", "AI玩法"]
+            playbook.raw_category = "效率技巧"
+            playbook.relevance_score = 8.0
+            playbook_id = repo.upsert_source_items([playbook])[0]
             repo.upsert_learning_action_card(
                 LearningActionCard(
                     source_item_id=source_id,
@@ -318,6 +328,26 @@ class RepositoryTest(unittest.TestCase):
                     generated_by="rules",
                 )
             )
+            repo.upsert_learning_action_card(
+                LearningActionCard(
+                    source_item_id=playbook_id,
+                    node_slug="tokenization-context",
+                    node_title="Tokenizer 与上下文管理",
+                    track_slug="llm-foundations",
+                    track_title="大模型基础",
+                    action_type="try",
+                    headline="把这条信息归到「Tokenizer 与上下文管理」",
+                    why_relevant="它直接关系到 token 预算。",
+                    next_action="提取一个能立刻节省 token 的做法。",
+                    difficulty=2,
+                    estimated_minutes=20,
+                    confidence=0.9,
+                    status="ready",
+                    generated_by="rules",
+                    quality_label="高价值学习线索",
+                    recommended_action="转任务",
+                )
+            )
             task = repo.list_tasks(status="not_started")[0]
             repo.update_task_status(task["id"], "active")
 
@@ -328,6 +358,8 @@ class RepositoryTest(unittest.TestCase):
             self.assertIn("task_counts", today)
             self.assertLessEqual(len(today["resources"]), 2)
             self.assertLessEqual(len(today["inbox"]), 3)
+            self.assertLessEqual(len(today["play_radar"]), 3)
+            self.assertEqual(today["play_radar"][0]["id"], playbook_id)
             self.assertTrue(today["lesson"]["headline"])
             self.assertLessEqual(len(today["lesson"]["terms"]), 5)
 

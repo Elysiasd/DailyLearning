@@ -7,7 +7,7 @@
 1. 打开 `每日学习台`，确认今天唯一的学习焦点。
 2. 阅读 3 分钟短讲义，只抓核心结论、术语和最小例子。
 3. 启动或完成一个任务，用交付物验证理解。
-4. 只打开两个精选资源，最多处理三条情报。
+4. 只打开两个精选资源，最多处理三条情报，并查看「玩法雷达」里的 AI 工作流和 token 效率技巧。
 
 独立“进度”页面已从前端移除；任务状态是主要学习反馈。
 
@@ -30,16 +30,22 @@ npm run dev
 
 ## 常用命令
 
-手动抓取 `linux.do`:
+手动抓取全部信息源（linux.do、论文/代码/模型、玩法雷达）:
 
 ```powershell
 python -m backend.app.cli collect
 ```
 
+只抓取玩法雷达:
+
+```powershell
+Invoke-RestMethod -Method Post "http://127.0.0.1:8001/api/collect?source=playbook"
+```
+
 批量归类新条目:
 
 ```powershell
-python -m backend.app.cli classify-items --limit 50 --source linux.do
+python -m backend.app.cli classify-items --limit 50
 ```
 
 批量生成待处理导读:

@@ -21,6 +21,7 @@ import {
   LESSON_SECTIONS,
   DIFFICULTY_FILTERS,
   INBOX_QUALITY_FILTERS,
+  INBOX_TOPIC_FILTERS,
   RESOURCE_TYPES,
   STATUS_LABELS,
   TASK_STATUS_FILTERS,
@@ -51,6 +52,7 @@ export function DashboardPage({ studyToday, dashboard, onNavigate, onOpenLesson,
   const task = studyToday?.task;
   const node = studyToday?.focus_node;
   const taskCounts = studyToday?.task_counts || {};
+  const playRadar = studyToday?.play_radar || [];
 
   if (!studyToday && !dashboard) {
     return <EmptyState icon={BarChart3} title="暂无学习台数据" description="后端启动后会自动聚合今日节点、短讲义、任务和情报。" />;
@@ -117,6 +119,27 @@ export function DashboardPage({ studyToday, dashboard, onNavigate, onOpenLesson,
         ) : (
           <EmptyState icon={Target} title="暂无任务" description="先到学习路线或任务页选择一个节点。" />
         )}
+      </article>
+
+      <article className="study-card play-radar-card">
+        <SectionHeading eyebrow="玩法雷达" title="AI 新玩法与 Token 效率" action={<button className="text-button" onClick={() => onNavigate('inbox')}>查看全部</button>} />
+        <div className="mini-list quiet play-radar-list">
+          {playRadar.map((item) => {
+            const action = item.action_card || {};
+            return (
+              <a key={item.id} href={item.url} target="_blank" rel="noreferrer">
+                <span>
+                  <strong>{item.title}</strong>
+                  <small>{action.next_action || action.why_relevant || '打开原文，提取一个今天能试的技巧。'}</small>
+                </span>
+                <Tag tone={item.topics?.includes('Token效率') ? 'amber' : 'teal'}>
+                  {item.topics?.includes('Token效率') ? '省 Token' : (item.topics?.[0] || item.source)}
+                </Tag>
+              </a>
+            );
+          })}
+          {playRadar.length === 0 && <EmptyState icon={Layers3} title="暂无玩法雷达" description="点击抓取后会收集官方更新、开发社区和效率技巧。" />}
+        </div>
       </article>
 
       <article className="study-card">
@@ -624,6 +647,16 @@ export function InboxPage({ inbox, filters, onFiltersChange, onSignal, onClassif
             {INBOX_QUALITY_FILTERS.map((quality) => (
               <button key={quality} className={filters.quality === quality ? 'topic-tab active' : 'topic-tab'} onClick={() => updateFilter(onFiltersChange, 'quality', quality)}>
                 {quality} {qualityCounts[quality] ? `(${qualityCounts[quality]})` : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="filter-group">
+          <span>主题</span>
+          <div className="filter-row vertical">
+            {INBOX_TOPIC_FILTERS.map((topic) => (
+              <button key={topic} className={filters.topic === topic ? 'topic-tab active' : 'topic-tab'} onClick={() => updateFilter(onFiltersChange, 'topic', topic)}>
+                {topic}
               </button>
             ))}
           </div>
