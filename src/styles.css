@@ -1,25 +1,25 @@
 :root {
-  --bg: #f6f5f0;
-  --shell: #f0eee7;
-  --surface: #fffefa;
-  --surface-2: #f9f8f3;
-  --surface-3: #eef5f2;
-  --ink: #18211f;
-  --ink-2: #465552;
-  --muted: #7c8984;
-  --line: #dde2dc;
-  --line-strong: #c7d2cc;
-  --accent: #176b5b;
-  --accent-2: #e3f1ec;
-  --blue: #2f668f;
-  --blue-2: #e6f0f7;
-  --amber: #8a6418;
-  --amber-2: #f7edd8;
-  --red: #a24355;
-  --red-2: #f8e5e9;
-  --green: #2d7251;
-  --green-2: #e3f2e9;
-  --shadow: 0 12px 30px rgba(26, 38, 34, 0.08);
+  --bg: #f5f3ee;
+  --shell: #ebe8df;
+  --surface: #fffdf8;
+  --surface-2: #f8f6ef;
+  --surface-3: #edf5f1;
+  --ink: #1d2522;
+  --ink-2: #44514e;
+  --muted: #7c8782;
+  --line: #ddd8cd;
+  --line-strong: #c9c1b3;
+  --accent: #0f6b63;
+  --accent-2: #e3f2ee;
+  --blue: #2b638b;
+  --blue-2: #e7f0f7;
+  --amber: #9a6815;
+  --amber-2: #fbefd8;
+  --red: #a33f50;
+  --red-2: #fae7eb;
+  --green: #2b7052;
+  --green-2: #e5f3ea;
+  --shadow: 0 10px 24px rgba(55, 47, 35, 0.06);
   --radius: 8px;
   color: var(--ink);
   background: var(--bg);
@@ -38,7 +38,7 @@ html {
 
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: 1180px;
   min-height: 100vh;
   background: var(--bg);
 }
@@ -59,13 +59,13 @@ a {
 a:focus-visible,
 button:focus-visible,
 input:focus-visible {
-  outline: 3px solid rgba(23, 107, 91, 0.22);
+  outline: 3px solid rgba(15, 107, 99, 0.2);
   outline-offset: 2px;
 }
 
 .app-shell {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -74,7 +74,7 @@ input:focus-visible {
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
   height: 100vh;
   border-right: 1px solid var(--line);
   background: var(--shell);
@@ -92,7 +92,9 @@ input:focus-visible {
   padding: 12px;
 }
 
-.brand svg {
+.brand svg,
+.nav-button.active svg,
+.nav-button:hover svg {
   color: var(--accent);
 }
 
@@ -135,7 +137,6 @@ input:focus-visible {
 .primary-small,
 .track-card,
 .lesson-card,
-.signal-card,
 .text-button {
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -147,11 +148,11 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 0 11px;
+  min-height: 42px;
+  padding: 0 12px;
   color: var(--ink-2);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 760;
   text-align: left;
 }
 
@@ -161,13 +162,8 @@ input:focus-visible {
 
 .nav-button.active,
 .nav-button:hover {
-  border-color: var(--line-strong);
-  background: var(--surface);
-  color: var(--accent);
-}
-
-.nav-button.active svg,
-.nav-button:hover svg {
+  border-color: #c9ddd8;
+  background: var(--accent-2);
   color: var(--accent);
 }
 
@@ -195,9 +191,9 @@ input:focus-visible {
   gap: 14px;
   width: 100%;
   max-width: 1480px;
-  margin: 0 auto;
-  padding: 26px clamp(18px, 3vw, 34px) 42px;
   min-width: 0;
+  margin: 0 auto;
+  padding: 24px 28px 42px;
 }
 
 .page-head {
@@ -214,8 +210,8 @@ input:focus-visible {
 
 .page-head h1 {
   margin: 0;
-  font-size: clamp(28px, 3vw, 42px);
-  line-height: 1.06;
+  font-size: 34px;
+  line-height: 1.08;
 }
 
 .page-head p,
@@ -226,7 +222,7 @@ input:focus-visible {
 .track-card p,
 .node-row p {
   margin: 0;
-  line-height: 1.68;
+  line-height: 1.62;
 }
 
 .page-head-badge,
@@ -241,7 +237,7 @@ input:focus-visible {
   padding: 0 11px;
   color: var(--ink-2);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 740;
 }
 
 .toolbar {
@@ -249,18 +245,18 @@ input:focus-visible {
   top: 0;
   z-index: 4;
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) auto auto;
+  grid-template-columns: minmax(280px, 1fr) auto auto;
   gap: 8px;
   align-items: center;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: rgba(255, 254, 250, 0.92);
+  background: rgba(255, 253, 248, 0.94);
   padding: 8px;
   backdrop-filter: blur(12px);
 }
 
 .lesson-toolbar {
-  grid-template-columns: minmax(260px, 1fr) auto;
+  grid-template-columns: minmax(280px, 1fr) auto;
 }
 
 .search-box {
@@ -323,22 +319,18 @@ input:focus-visible {
   color: var(--ink-2);
 }
 
-.primary-button:hover,
-.primary-small:hover,
 .secondary-button:hover,
 .topic-tab:hover,
 .icon-button:hover,
 .text-button:hover {
-  transform: translateY(-1px);
-}
-
-.secondary-button:hover,
-.topic-tab:hover,
-.icon-button:hover,
-.text-button:hover {
-  border-color: rgba(23, 107, 91, 0.28);
+  border-color: rgba(15, 107, 99, 0.26);
   background: var(--accent-2);
   color: var(--accent);
+}
+
+.primary-button:hover,
+.primary-small:hover {
+  background: #0b5952;
 }
 
 .primary-button:disabled,
@@ -346,7 +338,6 @@ input:focus-visible {
 .primary-small:disabled {
   cursor: wait;
   opacity: 0.65;
-  transform: none;
 }
 
 .status-line {
@@ -383,16 +374,8 @@ input:focus-visible {
   letter-spacing: 0;
 }
 
-.study-desk {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.8fr);
-  gap: 14px;
-  align-items: start;
-}
-
 .today-hero,
 .study-card,
-.command-card,
 .detail-panel,
 .track-card,
 .lesson-card,
@@ -405,11 +388,19 @@ input:focus-visible {
 .lesson-reader,
 .filter-matrix,
 .triage-panel,
-.empty-state {
+.empty-state,
+.current-task-panel {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+
+.study-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.88fr) minmax(300px, 0.78fr);
+  gap: 14px;
+  align-items: start;
 }
 
 .today-hero {
@@ -418,13 +409,13 @@ input:focus-visible {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 16px;
   align-items: end;
-  padding: clamp(20px, 3vw, 30px);
+  padding: 24px;
 }
 
 .today-hero h2 {
-  max-width: 16ch;
+  max-width: 18ch;
   margin: 7px 0 10px;
-  font-size: clamp(31px, 4vw, 56px);
+  font-size: 44px;
   line-height: 1.02;
 }
 
@@ -432,7 +423,30 @@ input:focus-visible {
   max-width: 62ch;
   margin: 0;
   color: var(--ink-2);
-  line-height: 1.72;
+  line-height: 1.7;
+}
+
+.study-card,
+.resource-card,
+.inbox-card,
+.task-card {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+  padding: 16px;
+}
+
+.primary-study-card {
+  grid-row: span 2;
+}
+
+.task-focus-card,
+.next-card {
+  background: var(--surface-3);
+}
+
+.play-radar-card {
+  border-color: #d3e5df;
 }
 
 .hero-actions,
@@ -462,29 +476,15 @@ input:focus-visible {
   justify-content: flex-end;
 }
 
-.study-card,
-.command-card,
-.resource-card,
-.inbox-card,
-.task-card {
-  display: grid;
-  gap: 13px;
-  padding: 16px;
-}
-
-.primary-study-card {
-  grid-row: span 2;
-}
-
-.task-focus-card {
-  background: var(--surface-3);
-}
-
-.play-radar-card {
-  border-color: #d3e5df;
-}
-
-.brief-list {
+.brief-list,
+.task-steps,
+.mini-list,
+.track-list,
+.node-list,
+.lesson-list,
+.triage-feed,
+.lesson-links,
+.lesson-task-list {
   display: grid;
   gap: 9px;
 }
@@ -492,7 +492,18 @@ input:focus-visible {
 .brief-list p {
   margin: 0;
   color: var(--ink-2);
-  line-height: 1.78;
+  line-height: 1.72;
+}
+
+.brief-list p,
+.section-heading p,
+.inbox-card > p,
+.action-box span,
+.triage-context .goal-list span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .brief-list strong {
@@ -524,22 +535,53 @@ input:focus-visible {
 
 .metric-grid strong {
   color: var(--ink);
-  font-size: 23px;
+  font-size: 22px;
+}
+
+.mini-list button,
+.mini-list a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  padding: 9px 10px;
+  color: var(--ink-2);
+  text-align: left;
+  text-decoration: none;
+}
+
+.play-radar-list a {
+  align-items: start;
+  min-height: 58px;
+}
+
+.play-radar-list span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.play-radar-list strong {
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.play-radar-list small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .split-layout {
   display: grid;
-  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1fr);
   gap: 14px;
   align-items: start;
   min-width: 0;
-}
-
-.track-list,
-.node-list,
-.lesson-list {
-  display: grid;
-  gap: 10px;
 }
 
 .track-card,
@@ -554,7 +596,7 @@ input:focus-visible {
 
 .track-card.active,
 .lesson-card.active {
-  border-color: rgba(23, 107, 91, 0.36);
+  border-color: rgba(15, 107, 99, 0.36);
   background: var(--accent-2);
 }
 
@@ -689,7 +731,7 @@ input:focus-visible {
 }
 
 .icon-button.active {
-  border-color: rgba(23, 107, 91, 0.28);
+  border-color: rgba(15, 107, 99, 0.28);
   background: var(--accent-2);
   color: var(--accent);
 }
@@ -726,45 +768,11 @@ input:focus-visible {
   color: var(--ink-2);
 }
 
-.content-list,
 .resource-matrix {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   align-items: start;
-}
-
-.task-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 14px;
-  align-items: start;
-}
-
-.task-card ol,
-.lesson-section ol,
-.lesson-section ul {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--ink-2);
-}
-
-.task-card li,
-.lesson-section li {
-  margin-bottom: 7px;
-  line-height: 1.62;
-}
-
-.task-steps {
-  display: grid;
-  gap: 7px;
-}
-
-.task-steps span {
-  border-left: 3px solid var(--line-strong);
-  padding-left: 9px;
-  color: var(--ink-2);
-  line-height: 1.55;
 }
 
 .filter-matrix {
@@ -806,96 +814,14 @@ input:focus-visible {
 }
 
 .topic-tab.active {
-  border-color: rgba(23, 107, 91, 0.32);
+  border-color: rgba(15, 107, 99, 0.32);
   background: var(--accent-2);
   color: var(--accent);
 }
 
-.triage-layout {
-  display: grid;
-  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(220px, 260px);
-  gap: 14px;
-  align-items: start;
-}
-
-.triage-panel {
-  position: sticky;
-  top: 80px;
-  display: grid;
-  gap: 13px;
-  padding: 14px;
-}
-
-.triage-actions,
-.toc-actions,
-.toc-links,
-.toc-stack {
-  display: grid;
-  gap: 6px;
-}
-
-.triage-actions .secondary-button,
-.toc-actions .secondary-button,
-.toc-actions .primary-small {
-  width: 100%;
-}
-
-.triage-feed {
-  display: grid;
-  gap: 12px;
-}
-
-.mini-list {
-  display: grid;
-  gap: 8px;
-}
-
-.mini-list button,
-.mini-list a {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  padding: 9px 10px;
-  color: var(--ink-2);
-  text-align: left;
-  text-decoration: none;
-}
-
-.mini-list.quiet button,
-.mini-list.quiet a {
-  background: #fff;
-}
-
-.play-radar-list a {
-  align-items: start;
-  min-height: 58px;
-}
-
-.play-radar-list span {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.play-radar-list strong {
-  color: var(--ink);
-  line-height: 1.35;
-}
-
-.play-radar-list small {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .lesson-workspace {
   display: grid;
-  grid-template-columns: minmax(250px, 300px) minmax(0, 760px) minmax(220px, 260px);
+  grid-template-columns: 270px minmax(0, 1fr) 230px;
   gap: 14px;
   align-items: start;
   min-width: 0;
@@ -919,6 +845,10 @@ input:focus-visible {
 .lesson-browser-head {
   display: grid;
   gap: 4px;
+}
+
+.lesson-browser-head h2 {
+  margin: 0;
 }
 
 .lesson-filter-row {
@@ -951,7 +881,7 @@ input:focus-visible {
   width: min(100%, 760px);
   display: grid;
   gap: 15px;
-  padding: clamp(18px, 3vw, 28px);
+  padding: 26px;
   text-align: left;
 }
 
@@ -963,7 +893,7 @@ input:focus-visible {
 
 .lesson-hero h2 {
   margin: 6px 0 8px;
-  font-size: clamp(28px, 4vw, 40px);
+  font-size: 36px;
   line-height: 1.08;
 }
 
@@ -1003,7 +933,7 @@ input:focus-visible {
 
 .term-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
 }
 
@@ -1025,12 +955,6 @@ input:focus-visible {
 
 .compact-task {
   background: transparent;
-}
-
-.lesson-links,
-.lesson-task-list {
-  display: grid;
-  gap: 8px;
 }
 
 .lesson-links a,
@@ -1082,7 +1006,11 @@ input:focus-visible {
   margin: 0 15px;
 }
 
-.lesson-toc {
+.lesson-toc,
+.toc-actions,
+.toc-links,
+.toc-stack,
+.goal-list {
   display: grid;
   gap: 10px;
 }
@@ -1093,8 +1021,9 @@ input:focus-visible {
   padding: 13px;
 }
 
-.next-card {
-  background: var(--surface-3);
+.toc-actions .secondary-button,
+.toc-actions .primary-small {
+  width: 100%;
 }
 
 .toc-links button,
@@ -1122,6 +1051,95 @@ input:focus-visible {
   border-color: var(--line);
   background: var(--surface-2);
   color: var(--accent);
+}
+
+.triage-layout {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 300px;
+  gap: 14px;
+  align-items: start;
+}
+
+.triage-panel {
+  position: sticky;
+  top: 82px;
+  display: grid;
+  gap: 13px;
+  padding: 14px;
+}
+
+.triage-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.triage-actions .secondary-button {
+  width: 100%;
+}
+
+.triage-context .open-link {
+  margin-left: 0;
+}
+
+.goal-list div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  color: var(--ink-2);
+  line-height: 1.52;
+}
+
+.goal-list svg {
+  color: var(--accent);
+  margin-top: 2px;
+}
+
+.task-workbench {
+  display: grid;
+  gap: 14px;
+}
+
+.task-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px;
+  align-items: start;
+}
+
+.task-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.current-task-panel {
+  position: sticky;
+  top: 82px;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+.task-card ol,
+.lesson-section ol,
+.lesson-section ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink-2);
+}
+
+.task-card li,
+.lesson-section li {
+  margin-bottom: 7px;
+  line-height: 1.62;
+}
+
+.task-steps span {
+  border-left: 3px solid var(--line-strong);
+  padding-left: 9px;
+  color: var(--ink-2);
+  line-height: 1.55;
 }
 
 .empty-state {
@@ -1158,129 +1176,24 @@ input:focus-visible {
   }
 }
 
-@media (max-width: 1440px) {
+@media (max-width: 1500px) {
+  .study-desk {
+    grid-template-columns: minmax(0, 1fr) minmax(290px, 0.82fr);
+  }
+
+  .primary-study-card {
+    grid-row: auto;
+  }
+
   .lesson-workspace {
-    grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+    grid-template-columns: 250px minmax(0, 1fr) 220px;
   }
 
-  .lesson-toc {
-    position: static;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    max-height: none;
-  }
-
-  .lesson-toc .next-card {
-    grid-column: span 2;
-  }
-}
-
-@media (max-width: 1220px) {
-  .study-desk,
-  .lesson-workspace,
-  .triage-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .lesson-browser,
-  .lesson-toc,
-  .triage-panel {
-    position: static;
-    max-height: none;
-  }
-
-  .lesson-filter-row {
-    display: flex;
-    max-height: none;
-    overflow-x: auto;
-    flex-wrap: nowrap;
-  }
-
-  .lesson-filter-row .topic-tab {
-    width: auto;
-    white-space: nowrap;
-  }
-
-  .lesson-list {
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-    max-height: 360px;
-    overflow: auto;
-  }
-}
-
-@media (max-width: 860px) {
-  .app-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar {
-    position: static;
-    height: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .main-nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .workspace {
-    padding: 18px 14px 32px;
-  }
-
-  .page-head,
-  .today-hero,
-  .toolbar,
-  .lesson-toolbar,
-  .split-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .page-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .hero-actions {
-    justify-content: flex-start;
-  }
-
-  .resource-matrix,
-  .task-list,
-  .content-list {
-    grid-template-columns: 1fr;
-  }
-
-  .node-row {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 560px) {
-  .main-nav {
+  .resource-matrix {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .page-head-badge,
-  .hero-actions .primary-button,
-  .hero-actions .secondary-button {
-    width: 100%;
-  }
-
-  .metric-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .lesson-reader {
-    padding: 16px 13px;
-  }
-
-  .lesson-hero h2 {
-    font-size: 28px;
-  }
-
-  .term-grid,
-  .lesson-list {
-    grid-template-columns: 1fr;
+  .task-stage {
+    grid-template-columns: minmax(0, 1fr) 320px;
   }
 }
